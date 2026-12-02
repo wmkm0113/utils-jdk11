@@ -177,9 +177,12 @@ public final class EnhanceMessageProviderImpl implements MessageProvider {
 	 * @param clazz <span class="en-US">Class instance</span>
 	 *              <span class="zh-CN">类实例对象</span>
 	 */
-	private String bundleKey(final Class<?> clazz) {
-		String jarPath = URLDecoder.decode(clazz.getProtectionDomain().getCodeSource().getLocation().getFile(),
-				Charset.defaultCharset());
+	private String bundleKey(@Nonnull final Class<?> clazz) {
+		String jarPath =
+				URLDecoder.decode(
+						Objects.requireNonNull(clazz, "clazz").getProtectionDomain()
+								.getCodeSource().getLocation().getFile(),
+						Charset.defaultCharset());
 		return this.identifyKeyMap.getOrDefault(jarPath, Globals.DEFAULT_VALUE_STRING);
 	}
 

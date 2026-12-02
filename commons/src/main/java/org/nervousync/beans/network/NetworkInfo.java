@@ -24,10 +24,7 @@ import java.io.Serializable;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.SocketException;
-import java.util.ArrayList;
-import java.util.Enumeration;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 /**
  * <h2 class="en-US">System NetworkInterface information defines</h2>
@@ -37,11 +34,13 @@ import java.util.Optional;
  * @version $Revision: 1.1.3 $ $Date: Apr 06, 2020 11:53:10 $
  */
 public final class NetworkInfo implements Serializable {
+
 	/**
 	 * <span class="en-US">Serial version UID</span>
 	 * <span class="zh-CN">序列化UID</span>
 	 */
 	private static final long serialVersionUID = -8060054814830700945L;
+
 	/**
 	 * <span class="en-US">Network interface MAC address separator character</span>
 	 * <span class="zh-CN">网络适配器物理地址分隔字符</span>
@@ -94,7 +93,7 @@ public final class NetworkInfo implements Serializable {
 						if (address.length() == 1) {
 							stringBuilder.append("0");
 						}
-						stringBuilder.append(address.toUpperCase());
+						stringBuilder.append(address.toUpperCase(Locale.ROOT));
 					}
 					this.macAddress = stringBuilder.substring(1);
 				}

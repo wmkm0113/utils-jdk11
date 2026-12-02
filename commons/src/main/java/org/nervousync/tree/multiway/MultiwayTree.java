@@ -30,7 +30,6 @@ import java.util.*;
  * @author Steven Wee	<a href="mailto:wmkm0113@gmail.com">wmkm0113@gmail.com</a>
  * @version $Revision: 1.0.0 $ $Date: Nov 3, 2017 17:15:52 $
  */
-@SuppressWarnings("unused")
 public final class MultiwayTree<T> {
 
 	/**
@@ -169,7 +168,7 @@ public final class MultiwayTree<T> {
 	 *                 <span class="zh-CN">子节点</span>
 	 */
 	public void addChild(@Nonnull final MultiwayTree<T> treeNode) {
-		treeNode.setParentNode(this);
+		Objects.requireNonNull(treeNode, "treeNode").setParentNode(this);
 		if (this.childNodes.stream().noneMatch(existNode ->
 				ObjectUtils.nullSafeEquals(treeNode.getNodeValue(), existNode.getNodeValue()))) {
 			this.childNodes.add(treeNode);
@@ -229,7 +228,8 @@ public final class MultiwayTree<T> {
 	 *                 <span class="zh-CN">当前遍历节点</span>
 	 */
 	private static <T> void normal(@Nonnull final Queue<T> queue, @Nonnull final MultiwayTree<T> treeNode) {
-		queue.offer(treeNode.getNodeValue());
+		Objects.requireNonNull(queue, "queue")
+				.offer(Objects.requireNonNull(treeNode, "treeNode").getNodeValue());
 		treeNode.getChildNodes().forEach(childNode -> normal(queue, childNode));
 	}
 
@@ -243,8 +243,9 @@ public final class MultiwayTree<T> {
 	 *                 <span class="zh-CN">当前遍历节点</span>
 	 */
 	private static <T> void breadth(@Nonnull final Queue<T> queue, @Nonnull final MultiwayTree<T> treeNode) {
+		Objects.requireNonNull(queue, "queue");
 		Deque<MultiwayTree<T>> nodeQueue = new LinkedList<>();
-		nodeQueue.push(treeNode);
+		nodeQueue.push(Objects.requireNonNull(treeNode, "treeNode"));
 		while (!nodeQueue.isEmpty()) {
 			MultiwayTree<T> node = nodeQueue.pop();
 			queue.offer(node.getNodeValue());
@@ -262,8 +263,9 @@ public final class MultiwayTree<T> {
 	 *                 <span class="zh-CN">当前遍历节点</span>
 	 */
 	private static <T> void depth(@Nonnull final Queue<T> queue, @Nonnull final MultiwayTree<T> treeNode) {
+		Objects.requireNonNull(queue, "queue");
 		Deque<MultiwayTree<T>> nodeQueue = new LinkedList<>();
-		nodeQueue.push(treeNode);
+		nodeQueue.push(Objects.requireNonNull(treeNode, "treeNode"));
 		while (!nodeQueue.isEmpty()) {
 			MultiwayTree<T> node = nodeQueue.pop();
 			queue.offer(node.getNodeValue());

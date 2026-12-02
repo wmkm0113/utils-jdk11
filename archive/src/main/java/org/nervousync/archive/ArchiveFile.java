@@ -30,12 +30,9 @@ import org.nervousync.archive.exceptions.ArchiveException;
 import org.nervousync.archive.options.ArchiveOptions;
 import org.nervousync.archive.options.ExtractOptions;
 import org.nervousync.archive.tar.TarAdaptor;
+import org.nervousync.archive.tar.TarOptions;
 import org.nervousync.archive.zip.ZipAdaptor;
 import org.nervousync.archive.zip.ZipOptions;
-import org.nervousync.commons.Globals;
-import org.nervousync.commons.zip.ZipGlobals;
-import org.nervousync.utils.commons.FileUtils;
-import org.nervousync.utils.commons.StringUtils;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -136,22 +133,26 @@ public final class ArchiveFile implements AutoCloseable {
 	}
 
 	/**
-	 * <h3 class="en-US">Static method for initialize Tar archive file</h3>
-	 * <h3 class="zh-CN">静态方法用于初始化 Tar 文件</h3>
+	 * <h3 class="en-US">Open a TAR archive using the data file's mode. READ indexes the entries. CREATE stages new entries and publishes a split set as a directory on commit.</h3>
+	 * <h3 class="zh-CN">按数据文件的模式打开 TAR。READ 建立条目索引；CREATE 暂存新条目，分卷归档在提交时作为目录发布。</h3>
 	 *
-	 * @param filePath <span class="en-US">Current zip file path</span>
-	 *                 <span class="zh-CN">当前压缩文件路径</span>
-	 * @param openMode <span class="en-US">Enumeration value of the open mode</span>
-	 *                 <span class="zh-CN">打开模式枚举值</span>
-	 * @param framing  <span class="en-US">Enumeration value of the compression framing</span>
-	 *                 <span class="zh-CN">压缩架构枚举值</span>
-	 * @param options  <span class="en-US">Archive options</span>
-	 *                 <span class="zh-CN">归档选项</span>
-	 * @return <span class="en-US">Archive file instance object</span>
-	 * <span class="zh-CN">归档文件实例对象</span>
+	 * @param dataFile <span class="en-US">Archive file, a volume for reading, or the destination for creation.</span>
+	 *                 <span class="zh-CN">归档文件、用于读取的卷文件或新建目标。</span>
+	 * @param options <span class="en-US">Indexing, extraction and resource-limit settings.</span>
+	 *                <span class="zh-CN">归档索引、解压和资源限制选项。</span>
+	 * @param tarOptions <span class="en-US">TAR layout, volume discovery or creation settings, and member compression.</span>
+	 *                   <span class="zh-CN">TAR 布局、分卷发现或创建配置，以及条目正文压缩选项。</span>
+	 * @param framing <span class="en-US">Archive compression: RAW, GZIP, BZIP2_STREAM or XZ. With splitFirst enabled it applies to each volume.</span>
+	 *                <span class="zh-CN">归档压缩格式，可选 RAW、GZIP、BZIP2_STREAM 或 XZ。启用 splitFirst 时逐卷应用。</span>
+	 * @return <span class="en-US">The opened TAR archive.</span>
+	 *         <span class="zh-CN">已打开的 TAR 归档。</span>
+	 * @throws IllegalArgumentException <span class="en-US">If the archive framing is unsupported.</span>
+	 *                                  <span class="zh-CN">归档压缩格式不受支持时抛出。</span>
+	 * @throws IOException <span class="en-US">If opening the data file, discovering volumes or indexing the archive fails.</span>
+	 *                     <span class="zh-CN">打开数据文件、发现卷或建立索引失败时抛出。</span>
 	 */
-	public static ArchiveFile tarFile(final String filePath, final OpenMode openMode,
-	                                  final CompressionFraming framing, final ArchiveOptions options) {
+	public static ArchiveFile tarFile(final DataFile dataFile, final ArchiveOptions options,
+	                                  final TarOptions tarOptions, final CompressionFraming framing) throws IOException {
 		ArchiveDescriptor descriptor;
 		switch (framing) {
 			case GZIP:
@@ -163,10 +164,13 @@ public final class ArchiveFile implements AutoCloseable {
 			case XZ:
 				descriptor = new ArchiveDescriptor(ContainerFormat.TAR, CompressionDescriptor.TAR_XZ);
 				break;
+			case RAW:
+				descriptor = new ArchiveDescriptor(ContainerFormat.TAR, CompressionDescriptor.TAR);
+				break;
 			default:
 				throw new IllegalArgumentException("Unknown framing: " + framing);
 		}
-		return new ArchiveFile(new TarAdaptor(filePath, openMode), descriptor, options);
+		return new ArchiveFile(new TarAdaptor(dataFile, options, tarOptions, framing), descriptor, options);
 	}
 
 	/**
@@ -221,16 +225,7 @@ public final class ArchiveFile implements AutoCloseable {
 	 *                     <span class="zh-CN">执行中出错</span>
 	 */
 	public ArchiveFile addDirectory(final String rootPath, final String folderPath) throws IOException {
-		for (String filePath : FileUtils.listFiles(folderPath)) {
-			String itemPath = filePath.substring(folderPath.length());
-			if (itemPath.startsWith(Globals.DEFAULT_PAGE_SEPARATOR)) {
-				itemPath = itemPath.substring(1);
-			}
-			String entryPath = StringUtils.isEmpty(rootPath)
-					? itemPath
-					: rootPath + ZipGlobals.DEFAULT_ZIP_PAGE_SEPARATOR + itemPath;
-			this.addFile(entryPath, filePath, Globals.DEFAULT_VALUE_STRING);
-		}
+		this.adaptor.addDirectory(rootPath, folderPath);
 		return this;
 	}
 

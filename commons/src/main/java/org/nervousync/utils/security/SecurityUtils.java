@@ -28,6 +28,7 @@ import org.nervousync.utils.logger.LoggerUtils;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.util.Objects;
 
 /**
  * <h2 class="en-US">Abstract class of the security utilities</h2>
@@ -56,10 +57,10 @@ public abstract class SecurityUtils {
 	 * <span class="zh-CN">转换后的字符串</span>
 	 */
 	protected static String encode(@Nonnull final byte[] dataBytes, @Nonnull final EncodeType encodeType) {
-		if (dataBytes.length == 0) {
+		if (Objects.requireNonNull(dataBytes, "dataBytes").length == 0) {
 			return Globals.DEFAULT_VALUE_STRING;
 		}
-		switch (encodeType) {
+		switch (Objects.requireNonNull(encodeType, "encodeType")) {
 			case BASE32:
 				return StringUtils.base32Encode(dataBytes);
 			case BASE64:
@@ -81,6 +82,8 @@ public abstract class SecurityUtils {
 	 *                      <span class="zh-CN">原始数据对象</span>
 	 */
 	protected static void process(@Nonnull final CryptoAdaptor cryptoAdaptor, @Nonnull final Object source) {
+		Objects.requireNonNull(cryptoAdaptor, "cryptoAdaptor");
+		Objects.requireNonNull(source, "source");
 		if (source instanceof File) {
 			try (InputStream inputStream = new FileInputStream((File) source)) {
 				byte[] readBuffer = new byte[Globals.READ_FILE_BUFFER_SIZE];

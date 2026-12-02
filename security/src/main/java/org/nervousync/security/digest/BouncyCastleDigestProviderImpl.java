@@ -32,6 +32,8 @@ import org.nervousync.utils.commons.StringUtils;
 
 import java.security.MessageDigest;
 import java.util.Arrays;
+import java.util.Locale;
+import java.util.Objects;
 
 /**
  * <h2 class="en-US">Digest algorithm adaptor implement class using BouncyCastle library</h2>
@@ -44,7 +46,7 @@ public final class BouncyCastleDigestProviderImpl implements DigestProvider {
 
 	@Override
 	public CryptoAdaptor initDigest(@Nonnull final CipherConfig cipherConfig, final CipherKey cipherKey) {
-		DigestAdapterImpl adaptor = new DigestAdapterImpl(cipherConfig);
+		DigestAdapterImpl adaptor = new DigestAdapterImpl(Objects.requireNonNull(cipherConfig, "cipherConfig"));
 		if (adaptor.isMacMode()) {
 			adaptor.initHmac(cipherConfig.getAlgorithm(), cipherKey.getKeyBytes());
 		}
@@ -87,11 +89,11 @@ public final class BouncyCastleDigestProviderImpl implements DigestProvider {
 		 * @throws CryptoException <span class="en-US">If an error occurs when initialize adaptor</span>
 		 *                         <span class="zh-CN">当初始化适配器时出现异常</span>
 		 */
-		public DigestAdapterImpl(@Nonnull final CipherConfig cipherConfig) throws CryptoException {
+		DigestAdapterImpl(@Nonnull final CipherConfig cipherConfig) throws CryptoException {
 			if (StringUtils.isEmpty(cipherConfig.getAlgorithm())) {
 				throw new CryptoException(0x00000015000DL);
 			}
-			this.macMode = cipherConfig.getAlgorithm().toUpperCase().contains("HMAC");
+			this.macMode = cipherConfig.getAlgorithm().toUpperCase(Locale.ROOT).contains("HMAC");
 			if (this.macMode) {
 				this.digest = null;
 			} else {
@@ -111,7 +113,7 @@ public final class BouncyCastleDigestProviderImpl implements DigestProvider {
 		}
 
 		@Override
-		public final void append(final byte[] dataBytes, final int position, final int length) throws CryptoException {
+		public void append(@Nonnull final byte[] dataBytes, final int position, final int length) throws CryptoException {
 			if (dataBytes.length < (position + length)) {
 				throw new CryptoException(0x000000150001L);
 			}
@@ -123,7 +125,8 @@ public final class BouncyCastleDigestProviderImpl implements DigestProvider {
 		}
 
 		@Override
-		public final byte[] finish(final byte[] dataBytes, final int position, final int length) throws CryptoException {
+		@Nonnull
+		public byte[] finish(@Nonnull final byte[] dataBytes, final int position, final int length) throws CryptoException {
 			if (dataBytes.length < (position + length)) {
 				throw new CryptoException(0x000000150001L);
 			}
@@ -142,7 +145,7 @@ public final class BouncyCastleDigestProviderImpl implements DigestProvider {
 		}
 
 		@Override
-		public final boolean verify(final byte[] signature) throws CryptoException {
+		public boolean verify(final byte[] signature) throws CryptoException {
 			try {
 				return Arrays.equals(this.macMode ? this.finishHmac() : this.digest.digest(), signature);
 			} catch (Exception e) {
@@ -152,12 +155,12 @@ public final class BouncyCastleDigestProviderImpl implements DigestProvider {
 			}
 		}
 
-		public final boolean isMacMode() {
+		public boolean isMacMode() {
 			return this.macMode;
 		}
 
 		@Override
-		public final void reset() throws CryptoException {
+		public void reset() throws CryptoException {
 			if (this.macMode) {
 				this.resetHmac();
 			} else {
@@ -186,7 +189,7 @@ public final class BouncyCastleDigestProviderImpl implements DigestProvider {
 			if (StringUtils.isEmpty(algorithm)) {
 				throw new CryptoException(0x00000015000DL, algorithm);
 			}
-			switch (algorithm.toUpperCase()) {
+			switch (algorithm.toUpperCase(Locale.ROOT)) {
 				case "MD5":
 					return new MD5.Digest();
 				case "SHA1":
@@ -228,7 +231,7 @@ public final class BouncyCastleDigestProviderImpl implements DigestProvider {
 			} else if (algorithm.contains("SHA1")) {
 				this.hmac = new HMac(new SHA1Digest());
 			} else if (algorithm.contains("SHA3-")) {
-				switch (algorithm.toUpperCase()) {
+				switch (algorithm.toUpperCase(Locale.ROOT)) {
 					case "HMACSHA3-224":
 						this.hmac = new HMac(new SHA3Digest(224));
 						break;
@@ -247,7 +250,7 @@ public final class BouncyCastleDigestProviderImpl implements DigestProvider {
 			} else if (algorithm.contains("SM3")) {
 				this.hmac = new HMac(new SM3Digest());
 			} else if (algorithm.contains("SHA")) {
-				switch (algorithm.toUpperCase()) {
+				switch (algorithm.toUpperCase(Locale.ROOT)) {
 					case "HMACSHA224":
 						this.hmac = new HMac(new SHA224Digest());
 						break;

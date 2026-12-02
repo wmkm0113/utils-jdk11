@@ -26,6 +26,7 @@ import javax.crypto.spec.PBEKeySpec;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.Arrays;
+import java.util.Locale;
 
 /**
  * <h2 class="en-US">PBKDF2 password encoder implement class</h2>
@@ -232,7 +233,7 @@ public final class PBKDF2EncoderImpl implements PasswordEncoder {
 					|| !StringUtils.startsWithIgnoreCase(parts[1], "i=")) {
 				throw new IllegalArgumentException("Invalid PBKDF2 hash! " + encodedPassword);
 			}
-			String string = parts[0].substring("pbkdf2-".length()).toUpperCase();
+			String string = parts[0].substring("pbkdf2-".length()).toUpperCase(Locale.ROOT);
 			Algorithm algorithm;
 			int iterations = Integer.parseInt(parts[1].substring(2));
 			switch (string) {

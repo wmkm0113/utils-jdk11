@@ -45,7 +45,6 @@ import java.util.zip.CRC32;
  * @author Steven Wee	<a href="mailto:wmkm0113@gmail.com">wmkm0113@gmail.com</a>
  * @version $Revision: 1.2.0 $ $Date: Jan 13, 2010 11:08:14 $
  */
-@SuppressWarnings({"unused", "UnusedReturnValue"})
 public final class EnhanceFileUtils {
 	/**
 	 * <span class="en-US">Multilingual supported logger instance</span>
@@ -1541,7 +1540,7 @@ public final class EnhanceFileUtils {
 			if (extName.isEmpty()) {
 				extName = Globals.DEFAULT_VALUE_STRING;
 			} else {
-				extName = extName.toLowerCase();
+				extName = extName.toLowerCase(Locale.ROOT);
 			}
 			Object fileObject;
 			if (filePath.startsWith(SAMBA_PROTOCOL)) {

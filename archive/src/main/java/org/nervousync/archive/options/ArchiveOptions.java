@@ -20,7 +20,6 @@ package org.nervousync.archive.options;
 import org.nervousync.archive.enumerations.StreamOwner;
 import org.nervousync.archive.security.certificate.CertificateProvider;
 import org.nervousync.archive.security.password.PasswordProvider;
-import org.nervousync.archive.zip.crypto.ZipCrypto;
 import org.nervousync.builder.ParentBuilder;
 import org.nervousync.exceptions.builder.BuilderException;
 

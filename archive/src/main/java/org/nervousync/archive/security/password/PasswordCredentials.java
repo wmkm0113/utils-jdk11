@@ -17,6 +17,7 @@
 
 package org.nervousync.archive.security.password;
 
+import jakarta.annotation.Nonnull;
 import org.nervousync.archive.security.SecurityCredentials;
 
 import javax.security.auth.Destroyable;
@@ -63,18 +64,19 @@ public final class PasswordCredentials extends SecurityCredentials implements De
 		this.utf8Encoding = utf8Encoding;
 	}
 
-//	/**
-//	 * <h3 class="en-US">Static method for initialize password credentials</h3>
-//	 * <h3 class="zh-CN">静态方法用于初始化密码凭据</h3>
-//	 *
-//	 * @param password <span class="en-US">Password</span>
-//	 *                 <span class="zh-CN">密码</span>
-//	 * @return <span class="en-US">Password credentials instance object</span>
-//	 * <span class="zh-CN">密码凭据实例对象</span>
-//	 */
-//	public static PasswordCredentials of(final char[] password) {
-//		return new PasswordCredentials(password, false);
-//	}
+	/**
+	 * <h3 class="en-US">Static method for initialize password credentials</h3>
+	 * <h3 class="zh-CN">静态方法用于初始化密码凭据</h3>
+	 *
+	 * @param password <span class="en-US">Password</span>
+	 *                 <span class="zh-CN">密码</span>
+	 * @return <span class="en-US">Password credentials instance object</span>
+	 * <span class="zh-CN">密码凭据实例对象</span>
+	 */
+	@Nonnull
+	public static PasswordCredentials of(final char[] password) {
+		return new PasswordCredentials(password, true);
+	}
 
 	/**
 	 * <h3 class="en-US">Static method for initialize password credentials</h3>
@@ -87,6 +89,7 @@ public final class PasswordCredentials extends SecurityCredentials implements De
 	 * @return <span class="en-US">Password credentials instance object</span>
 	 * <span class="zh-CN">密码凭据实例对象</span>
 	 */
+	@Nonnull
 	public static PasswordCredentials of(final char[] password, final boolean utf8Encoding) {
 		return new PasswordCredentials(password, utf8Encoding);
 	}

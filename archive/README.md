@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README_zh_CN.md) | [繁體中文](README_zh_TW.md)
 
-`utils-archive` is the archive module of Nervousync Java Utilities. Its current implementation focuses on ZIP creation, reading, extraction, editing, and merging split archives, with support for passwords, certificates, and central directory protection.
+`utils-archive` is the archive module of Nervousync Java Utilities. It creates and reads ZIP and TAR archives, including split archives. ZIP also supports editing, split-volume merging, password and certificate encryption, and central directory protection.
 
 This guide focuses on the `org.nervousync.archive` interfaces in the current branch. The module also retains the legacy `org.nervousync.zip` interfaces. Options and models from the two interfaces are not interchangeable.
 
@@ -12,6 +12,7 @@ This guide focuses on the `org.nervousync.archive` interfaces in the current bra
 - [Dependencies and Runtime](#dependencies-and-runtime)
 - [Core Interfaces and Defaults](#core-interfaces-and-defaults)
 - [Sessions, Commits, and Rollbacks](#sessions-commits-and-rollbacks)
+- [TAR Archives](#tar-archives)
 - [Creating Archives and Adding Files](#creating-archives-and-adding-files)
 - [Streaming Writes](#streaming-writes)
 - [Looking Up and Listing Entries](#looking-up-and-listing-entries)
@@ -33,11 +34,21 @@ This guide focuses on the `org.nervousync.archive` interfaces in the current bra
 
 ## Features
 
+| Operation | ZIP | TAR |
+|-----------|-----|-----|
+| Create, look up an entry by path, read a regular file, extract all | Yes | Yes |
+| Read and write split archives | Native and numbered ZIP volumes | STREAM, GNU and PAX volumes |
+| Edit an existing archive, replace or remove entries | Yes | No existing-archive edits |
+| Merge split volumes into a new single archive | Yes | No merge operation |
+| Passwords, certificates and central directory protection | Yes | No encryption support |
+
+The following table details ZIP support. See [TAR Archives](#tar-archives) for TAR framing, volume naming and examples.
+
 | Feature | Current Implementation |
 |----------------|----------------------------------------------------------------------|
 | ZIP creation and reading | Local files and random-access data sources based on `DataFile` |
 | File and directory writing | Files, explicit directory entries, symbolic links, and streaming writes with metadata |
-| Compression methods | STORE, DEFLATE, DEFLATE64, and BZIP2 for reading and writing ZIP entries |
+| Compression methods | STORE, DEFLATE, DEFLATE64, BZIP2, LZMA (method 14), and XZ (method 95) for reading and writing ZIP entries |
 | Lookup and extraction | Lookup by path, entry input streams, individual entry extraction, and whole-archive extraction |
 | Editing | Add, replace, and remove entries in existing archives; rewrite and publish changes when the session closes |
 | Large files | ZIP64 AUTO, ALWAYS, and NEVER; sizes and offsets use `long` |
@@ -54,7 +65,7 @@ This guide focuses on the `org.nervousync.archive` interfaces in the current bra
 | Structure parsing | Local/Central Headers, Data Descriptors, ZIP64, extra fields, and optional directory records |
 | Resource limits | Entry count, individual and total sizes, input size, header size, compression ratio, path depth, and name length |
 
-The `TAR` entry point and related compression enumerations exist, but reading, writing, extraction, and commit operations in `TarAdaptor` are still empty implementations. TAR, TAR.GZ, TAR.BZ2, TAR.XZ, and 7z containers are not currently usable features of this module.
+The standalone codecs also expose DEFLATE/Deflate64, BZip2, LZMA1, LZMA2 and XZ streams. The public archive factories support ZIP and TAR. There is no 7z container reader or writer.
 
 ## Dependencies and Runtime
 
@@ -109,6 +120,7 @@ Having the Bouncy Castle JAR on the classpath does not by itself load the projec
 | `ResourceReader` | Reads or extracts one entry |
 | `ArchiveOptions` | Character set, verification, strict mode, credential providers, and resource limits |
 | `ZipOptions` | Compression, encryption, central directory protection, splitting, ZIP64, and duplicate entry policy |
+| `TarOptions` | TAR volume layout, discovery pattern, output size and naming, and optional regular-file payload compression |
 | `ExtractOptions` | Target replacement, attribute restoration, links, path safety, and error continuation policy |
 
 ### Opening Modes
@@ -120,6 +132,11 @@ import org.nervousync.archive.core.ResourceReader;
 import org.nervousync.archive.core.ResourceWriter;
 import org.nervousync.archive.data.LocalDataFile;
 import org.nervousync.archive.enumerations.*;
+import org.nervousync.archive.enumerations.zip.AesVendor;
+import org.nervousync.archive.enumerations.zip.PasswordPurpose;
+import org.nervousync.archive.enumerations.zip.StrongAccessMode;
+import org.nervousync.archive.tar.TarOptions;
+import org.nervousync.archive.zip.ZipOptions.SplitType;
 import org.nervousync.archive.options.ArchiveOptions;
 import org.nervousync.archive.options.ExtractOptions;
 import org.nervousync.archive.security.certificate.CertificateCredentials;
@@ -128,11 +145,6 @@ import org.nervousync.archive.security.certificate.PKCS12CertificateProvider;
 import org.nervousync.archive.security.password.PasswordCredentials;
 import org.nervousync.archive.security.password.PasswordProvider;
 import org.nervousync.archive.zip.ZipOptions;
-import org.nervousync.archive.zip.models.central.CentralDirectory;
-import org.nervousync.archive.zip.models.central.EndCentralDirectoryRecord;
-import org.nervousync.archive.zip.models.central.Zip64EndCentralDirectory;
-import org.nervousync.archive.zip.models.header.GeneralFileHeader;
-import org.nervousync.archive.zip.operator.ZipFileOperator;
 import org.nervousync.commons.zip.ZipGlobals;
 import org.nervousync.enumerations.zip.Zip64Mode;
 
@@ -167,12 +179,13 @@ The Java blocks below contain methods or nested interfaces that can be placed in
 | Password encoding | Legacy low-byte encoding for `PasswordProvider.fixed(password)`; pass `true` for UTF-8 |
 | `ArchiveOptions.verify` / `strict` | `true` / `true`                             |
 | Password/certificate providers | `none()` |
-| Compression method/level | DEFLATE / 5 |
+| TAR layout / member framing | Single volume / RAW |
+| ZIP compression method/level | DEFLATE / 5 |
 | Entry encryption and central directory compression/encryption/hashing | Disabled |
 | AES version selected by `aesCrypto(bits)` | AE-2; an overload allows explicit selection |
 | ZIP64                              | AUTO                                        |
-| Splitting | Disabled; the default type is DETECT. Select a type explicitly when writing |
-| Duplicate names | `DuplicatePolicy.LAST` |
+| ZIP splitting | Disabled; the default type is DETECT. Select a type explicitly when writing |
+| ZIP duplicate names | `DuplicatePolicy.LAST` |
 | Time zone for DOS timestamps | `TimeZone.getDefault()` |
 | Extraction overwrite policy | `OverrideMode.NEWER` |
 | Unsafe entries during extraction | `UnsafePolicy.REJECT` |
@@ -182,7 +195,7 @@ The Java blocks below contain methods or nested interfaces that can be placed in
 
 ## Sessions, Commits, and Rollbacks
 
-`ArchiveFile.close()` commits writable sessions. `ResourceWriter.finish()` only completes and registers the current entry. Temporary entries are merged, directory and end records are written, and output files are published when the archive session closes.
+`ArchiveFile.close()` commits writable sessions. `ResourceWriter.finish()` only completes and registers the current entry. ZIP commits assemble the central directory and end records. TAR commits write member headers, payloads, padding and end blocks, then publish the file or volume directory.
 
 Java try-with-resources calls `close()` even when the block throws an exception. `ArchiveFile` does not automatically know whether your application code succeeded. To cancel the entire session, call `rollback()` before the exception leaves the block.
 
@@ -199,23 +212,70 @@ static void writeArchive(Path target, ArchiveOptions options,
 	Files.createDirectories(target.toAbsolutePath().getParent());
 	try (ArchiveFile archive = ArchiveFile.zipFile(
 			new LocalDataFile(target.toString(), "rw"), options, zipOptions)) {
+		runWriteAction(archive, action);
+	}
+}
+
+static void runWriteAction(ArchiveFile archive, ArchiveAction action) throws Exception {
+	try {
+		action.run(archive);
+	} catch (Exception | Error failure) {
 		try {
-			action.run(archive);
-		} catch (Exception | Error failure) {
-			try {
-				archive.rollback();
-			} catch (Exception rollbackFailure) {
-				if (rollbackFailure != failure) {
-					failure.addSuppressed(rollbackFailure);
-				}
+			archive.rollback();
+		} catch (Exception rollbackFailure) {
+			if (rollbackFailure != failure) {
+				failure.addSuppressed(rollbackFailure);
 			}
-			throw failure;
 		}
+		throw failure;
 	}
 }
 ```
 
 If the commit itself fails, `ArchiveFile.close()` attempts rollback and attaches any rollback failure as a suppressed exception. Do not continue using a write session after calling `rollback()`.
+
+## TAR Archives
+
+Open TAR with `ArchiveFile.tarFile(dataFile, archiveOptions, tarOptions, framing)`. Supply `RAW` for plain TAR, `GZIP` for tar.gz, `BZIP2_STREAM` for tar.bz2 or `XZ` for tar.xz. The caller selects the framing explicitly. For single-file input or output use `TarOptions.newBuilder().build()`.
+
+### Volume layout and compression order
+
+| Layout | `splitFirst = false` | `splitFirst = true` |
+|--------|----------------------|---------------------|
+| `TarOptions.SplitType.STREAM` | Compress one TAR stream, then split its bytes. The reader joins the volumes before decoding. | Split the logical TAR and encode each volume independently. |
+| `TarOptions.SplitType.GNU` or `PAX` | RAW only for creation. | RAW, GZIP, BZIP2_STREAM or XZ. Native volume headers describe file continuations. |
+
+The write overload `splitArchive(type, splitFirst, maxVolumeBytes, volumeTemplate)` sets a **physical** size limit including framing and continuation headers. A prefix such as `"part"` produces `part.000001`, `part.000002`, and so on. Use one `{count}` marker to place the six-digit number elsewhere. A limit too small to hold the required data can cause commit to fail.
+
+Use a new target path for CREATE. At commit the complete set is atomically published as a **directory** at that path. To read it, pass the path of the first **volume file** and reuse the same framing and options. For an existing set with another naming convention, use the read overload `splitArchive(type, splitFirst, filenameRegex, pathComparator)` to discover and order its volumes.
+
+```java
+static void writeAndExtractSplitTar(Path target, Path source, Path destination,
+                                    long maxVolumeBytes) throws Exception {
+	ArchiveOptions options = ArchiveOptions.newBuilder().build();
+	TarOptions volumes = TarOptions.newBuilder()
+			.splitArchive(TarOptions.SplitType.STREAM, true, maxVolumeBytes, "part")
+			.build();
+	CompressionFraming framing = CompressionFraming.GZIP;
+
+	Files.createDirectories(target.toAbsolutePath().getParent());
+	try (ArchiveFile archive = ArchiveFile.tarFile(
+			new LocalDataFile(target.toString(), "rw"), options, volumes, framing)) {
+		runWriteAction(archive, session -> session.addFile("data/payload.bin", source.toString(), ""));
+	}
+	Path firstVolume = target.resolve(volumes.volumeName(1));
+	try (ArchiveFile archive = ArchiveFile.tarFile(
+			new LocalDataFile(firstVolume.toString(), "r"), options, volumes, framing)) {
+		archive.extract(destination, ExtractOptions.newBuilder().build());
+	}
+}
+```
+
+In READ mode the TAR adaptor indexes member paths and logical data offsets. `entry(path)` and `openReader(entry)` give bounded access to a regular file. A local uncompressed, unsplit TAR can seek directly to its body. Compressed or split TAR may need to read from the start to reach the member. Whole-archive extraction restores supported file types and applies the configured overwrite, link and metadata policies.
+
+TAR directory traversal stages regular files, directories (including empty ones), symbolic links and recognized hard links. The writer uses USTAR member headers with PAX extensions when needed. The reader handles supported V7, USTAR, GNU and PAX records, including GNU long names and long link targets. Sparse-file extraction is unsupported.
+
+`TarOptions.Builder.compression(...)` configures compression of the stored regular-file payload when `splitFirst` is false. Reading that member returns the stored bytes. For an ordinary tar.gz, tar.bz2 or tar.xz, leave member framing at RAW and select archive compression through the factory's `framing` argument.
 
 ## Creating Archives and Adding Files
 
@@ -230,7 +290,7 @@ static void createBasicZip(Path target, Path sourceFile, Path sourceFolder) thro
 }
 ```
 
-`addDirectory(rootPath, folderPath)` adds enumerated source files by their relative paths beneath the specified archive root. `rootPath` may be an empty string. This convenience method currently relies on `FileUtils.listFiles()` and does not replace a complete file-tree traversal that handles empty directories and links. To preserve those structures precisely, traverse the tree yourself and use `ResourceWriter.write(Path)`.
+`addDirectory(rootPath, folderPath)` adds enumerated source files by their relative paths beneath the specified archive root. `rootPath` may be an empty string. For ZIP this convenience method relies on `FileUtils.listFiles()` and does not replace a complete file-tree traversal that handles empty directories and links. To preserve those structures precisely, traverse the tree yourself and use `ResourceWriter.write(Path)`.
 
 When adding a file through a Writer, writing entry points are available for `Path`, `File`, and `String`:
 
@@ -272,7 +332,7 @@ static void writeStream(Path target, InputStream source) throws Exception {
 
 The caller closes `source` in this example. Close the output stream first to finish compression and encryption, then call `writer.finish()`. The Writer calculates the CRC, original size, and final stored size from the actual data, so callers do not need to supply encryption overhead.
 
-The write pipeline is: original data counting/CRC → optional compression → optional encryption → entry temporary file. At commit time, the entry data is merged into the final ZIP.
+The ZIP write pipeline is: original data counting/CRC → optional compression → optional encryption → entry temporary file. At commit time, the entry data is merged into the final ZIP.
 
 The argument to `openStream(long)` is a **packed DOS date/time value**, not epoch milliseconds. Prefer `openStream(ArchiveEntry)` when supplying timestamp attributes.
 
@@ -280,26 +340,7 @@ The argument to `openStream(long)` is a **packed DOS date/time value**, not epoc
 
 `ArchiveFile.entry(path)` returns an `Optional<ArchiveEntry>` for lookup by a known archive path. Do not use the old directory index to determine the state of pending changes during creation or editing. Reopen the archive after committing to read its final state.
 
-`ArchiveFile` does not currently provide a convenience method for enumerating all entries. To obtain the complete directory, read the central directory through `ZipFileOperator`:
-
-```java
-static List<ArchiveEntry> listEntries(Path source, ArchiveOptions options,
-                                      ZipOptions zipOptions) throws Exception {
-	try (ZipFileOperator operator = new ZipFileOperator(
-			new LocalDataFile(source.toString(), "r"), options, zipOptions)) {
-		EndCentralDirectoryRecord end = operator.readEndCentralDirectoryRecord();
-		Zip64EndCentralDirectory zip64 = operator.readZip64EndCentralDirectory(end);
-		CentralDirectory central = operator.readCentralDirectory(end, zip64);
-		List<ArchiveEntry> result = new ArrayList<>();
-		for (GeneralFileHeader header : central.getFileHeaders()) {
-			result.add(ArchiveEntry.describe(header, zipOptions.getTimeZone(), options.isStrict()));
-		}
-		return result;
-	}
-}
-```
-
-`getFileHeaders()` includes the entries in the original central directory, including duplicate names. `entryHeaders()` returns the entries selected by the duplicate-name policy. The low-level `ZipFileOperator` does not perform all `ZipAdaptor` session validation. The example above is suitable for directory inspection; use `ArchiveFile` for normal reading and extraction.
+The session API supports lookup by a known path. It exposes no public entry iterator for either format. Use `extract(...)` to extract the complete archive. ZIP central directory parsing is internal to `ZipAdaptor`.
 
 ## Reading and Extraction
 
@@ -371,6 +412,8 @@ The current ZIP entry reader/writer and protected central directory support the 
 | `DEFLATE` | 8 | `0..9`; compression uses the JDK in raw mode |
 | `DEFLATE64` | 9 | `0` writes stored blocks; `1..9` increase the match-length search bound using fixed Huffman coding |
 | `BZIP2` | 12 | `1..9` select block capacities of 100000..900000 bytes; `0` is mapped to `1` |
+| `LZMA1` | 14 | ZIP LZMA; `0..9` select dictionaries of 64 KiB..8 MiB and match-length limits of 32..273; `0` still compresses |
+| `LZMA2` | 95 | ZIP XZ, containing LZMA2; `0..9` tune match search with a fixed 64 KiB dictionary; `0` still compresses |
 
 `ZipOptions.Builder.compressionLevel(...)` accepts only `0..9`; the default is `5`. It does not accept the JDK's special level `-1`. BZip2 level `0` still compresses data; select `STORE` to disable compression.
 
@@ -390,7 +433,17 @@ static void createBzip2Zip(Path target, Path source) throws Exception {
 }
 ```
 
-Pass `CompressionAlgorithm.DEFLATE64` to the same helper to select Deflate64. For central directory compression with the same algorithm and level, copy these options with `ZipOptions.newBuilder(options).enableCentralDirectoryCompress().build()`.
+Pass `CompressionAlgorithm.DEFLATE64`, `CompressionAlgorithm.LZMA1`, or `CompressionAlgorithm.LZMA2` to the same helper to select Deflate64, ZIP LZMA (method 14), or ZIP XZ (method 95), respectively. `LZMA2` selects a complete XZ container in ZIP; raw LZMA2 bytes are not written directly as an entry. For central directory compression with the same algorithm and level, copy these options with `ZipOptions.newBuilder(options).enableCentralDirectoryCompress().build()`.
+
+```java
+static ZipOptions zipLzmaOptions() throws Exception {
+	return compressionOptions(CompressionAlgorithm.LZMA1, 5);
+}
+
+static ZipOptions zipXzOptions() throws Exception {
+	return compressionOptions(CompressionAlgorithm.LZMA2, 5);
+}
+```
 
 To use a fixed time zone for DOS timestamps or adjust an existing configuration, copy the options:
 
@@ -406,8 +459,11 @@ static ZipOptions utcOptions(ZipOptions source) throws Exception {
 - BZip2 uses the module's own `BZip2InputStream` and `BZip2OutputStream`. ZIP entry CRC-32 and the BZip2 block/member CRCs are separate integrity checks.
 - Directory entries are written using STORE, without entry data encryption.
 - Compression methods and levels are configured through `ZipOptions`, not read from `ArchiveEntry`. A dedicated configuration entry point for selecting a different algorithm for each entry within one session is not yet available.
-- `LZMA1` and `LZMA2` are reserved enumeration values without working ZIP codecs. XZ and Zstandard are not implemented. Do not treat descriptors or enumeration values as implemented format support.
-- Use DEFLATE when broad ZIP interoperability is the priority. Verify the consuming tool's support before selecting Deflate64, BZip2, or protected central directories.
+- `LZMA1` uses the module's own LZMA1 codec with ZIP method-14 framing. Entry writing includes an end-of-stream marker and sets the corresponding ZIP flag.
+- `LZMA2` selects ZIP method 95 and wraps the raw LZMA2 codec in a complete XZ container. XZ decoding supports multiple Blocks, each with a single LZMA2 filter, and the NONE, CRC32, CRC64, and SHA256 data Check types. BCJ, Delta, and filter chains are not supported. ZIP XZ writing uses CRC64 by default.
+- LZMA1 and LZMA2/XZ level `0` still compress data. Their levels tune this implementation's dictionary or match search and do not represent presets from external LZMA/XZ tools.
+- Zstandard remains unimplemented. Use `ArchiveFile.tarFile(..., CompressionFraming.XZ)` for tar.xz archives.
+- Use DEFLATE when broad ZIP interoperability is the priority. Verify the consuming tool's support before selecting Deflate64, BZip2, LZMA, XZ, or protected central directories.
 
 ## Password Encryption
 
@@ -599,7 +655,7 @@ static ZipOptions hashedDirectoryOptions() throws Exception {
 }
 ```
 
-Central directory compression reuses the compression method and level from the ZIP options; STORE, DEFLATE, DEFLATE64, and BZIP2 are supported. BZIP2 level `0` is mapped to block size `1`, just as for entry compression. Editing and split-archive merging can read and regenerate directories compressed with these methods. The hash is calculated over the central directory bytes before transformation. It is separate from the AES entry authentication code and is not a digital signature.
+Central directory compression reuses the compression method and level from the ZIP options; STORE, DEFLATE, DEFLATE64, BZIP2, LZMA (method 14), and XZ (method 95) are supported. Select LZMA and XZ with `CompressionAlgorithm.LZMA1` and `CompressionAlgorithm.LZMA2`, respectively. BZIP2 level `0` is mapped to block size `1`, just as for entry compression. Editing and split-archive merging can read and regenerate directories compressed with these methods. The hash is calculated over the central directory bytes before transformation. It is separate from the AES entry authentication code and is not a digital signature.
 
 Supported hash constant suffixes are `NONE`, `CRC32`, `MD5`, `SHA1`, `RIPEMD160`, `SHA256`, `SHA384`, and `SHA512`, with the prefix `ZIP64_HEADER_HASH_ALGORITHM_`.
 
@@ -638,6 +694,8 @@ For creation, provide the central directory password and recipient public-key ce
 `centralDirectoryCrypto(...)` also has an overload accepting `StrongAccessMode` and a recipient list, allowing the reverse combination or BOTH. Central directory decryption credentials are required when opening an archive with an encrypted central directory; they cannot be deferred until an entry is read.
 
 ## Split Archives
+
+This section covers ZIP volumes. For TAR layouts and compression order, see [TAR Archives](#tar-archives).
 
 ### Configuring Splitting
 
@@ -820,7 +878,7 @@ static ExtractOptions linkExtractionOptions() throws Exception {
 
 The implementation checks link targets and path components, handles forward dependencies of recognized hard links, and rejects dependency cycles or targets outside the permitted directory. Creating symbolic links on Windows may require appropriate privileges. Hard links are also subject to operating-system and file-system limitations.
 
-The current Writer accepts FILE, DIRECTORY, and SYMBOLIC_LINK. It does not provide native HARD_LINK metadata writing. Reading/extracting hard links and writing them are separate capabilities.
+The ZIP writer accepts FILE, DIRECTORY, and SYMBOLIC_LINK. It does not provide native HARD_LINK metadata writing. Reading/extracting hard links and writing them are separate capabilities.
 
 ## Resource Limits and Verification
 
@@ -874,6 +932,7 @@ Entries carrying the UTF-8 flag are decoded as UTF-8. Other names and comments u
 
 ### Verification Behavior
 
+- TAR validates member header checksums and supported layouts. Indexing enforces entry count, name length, member size, total payload size and extension metadata limits. TAR file headers do not carry a ZIP-style payload CRC.
 - Regular ZIP entries are checked against CRCs, sizes, and resource limits according to configuration.
 - AE-1 retains the CRC; AE-2 relies on AES authentication data. Authentication failures throw an exception.
 - Strong Encryption checks credentials, the decrypted validation block, and the algorithm's end-of-data conditions.
@@ -887,7 +946,7 @@ Failures can be reported as `ArchiveException`, underlying `IOException`, option
 
 ### Writing and Publication
 
-Each entry is written to a separate session temporary file using streaming compression/encryption, without requiring the complete entry in memory. The final ZIP is generated during commit. The high-level interface therefore does not directly stream a complete archive to an HTTP response.
+For ZIP, each new entry is written to a session temporary file using streaming compression/encryption, without requiring the complete entry in memory. The final ZIP is generated during commit. The high-level interface therefore does not directly stream a complete archive to an HTTP response.
 
 Temporary working directories are created beneath the target's parent directory with names such as `.nervousync-zip-*`. Allow enough disk space for sources, targets, and staged data; editing an existing archive can also require output and backup space. Successful commits and normal rollbacks clean up the working directory. Publication failures may leave recovery data in place.
 
@@ -905,7 +964,6 @@ For normal use, operate on a session sequentially. For parallel preparation, hav
 | `ResourceWriter` | Close the entry output stream, call `finish()` on success, then close the Writer |
 | `ResourceReader` | Manage closing both the input stream and the Reader |
 | External InputStream/OutputStream | External streams created by callers in the examples remain the callers' responsibility |
-| `ZipFileOperator` | Closing also closes its archive input stream |
 
 `writer.abort()` marks an entry as cancelled; it does not necessarily restore the write session to a committable state. Use `ArchiveFile.rollback()` to cancel the whole operation. `close()` is also not equivalent to `ResourceWriter.finish()`; unfinished Writers prevent a normal commit.
 
@@ -915,7 +973,7 @@ For callers inspecting structures, diagnosing compatibility issues, or extending
 
 | Type | Purpose |
 |---------------------------------------------------|---------------------------------------------------------|
-| `ZipFileOperator` | Reads EOCD, ZIP64 EOCD/Locator, central directories, and Local Headers |
+| `TarArchiveInputStream` / `TarArchiveOutputStream` | Logical TAR input across volume and compression boundaries, and staged TAR output with explicit publication |
 | `ZipArchiveInputStream` | Seekable archive byte input across volumes; not a ZIP stream that automatically decompresses entries |
 | `ZipArchiveOutputStream` | Volume switching, complete-header boundaries, directory statistics, and final volume publication mappings |
 | `LocalFileHeader` / `GeneralFileHeader` | Local and central directory file header models and serialization |
@@ -929,8 +987,15 @@ For callers inspecting structures, diagnosing compatibility issues, or extending
 | `StrongInputStream` / `StrongOutputStream` | PKWARE Strong Encryption streams |
 | `DeflateInputStream` / `DeflateOutputStream` | Raw DEFLATE/Deflate64 codecs; no ZIP, zlib, or GZIP framing |
 | `BZip2InputStream` / `BZip2OutputStream` | Complete BZh streams, usable independently of ZIP |
+| `LZMAInputStream` / `LZMAOutputStream` | ZIP method-14 LZMA1 framing by default; `raw(...)` and `alone(...)` factories support raw LZMA1 and LZMA-Alone (`.lzma`) streams |
+| `LZMA2InputStream` / `LZMA2OutputStream` | Raw LZMA2 streams; no XZ, ZIP, or 7z container framing |
+| `XZInputStream` / `XZOutputStream` | Complete XZ streams using the LZMA2 filter; usable independently of ZIP |
 
-The standalone BZip2 decoder reads one member by default; its two-argument constructor can enable concatenated members. It supports legacy randomized blocks, while the encoder writes non-randomized blocks. Read to EOF to validate all BZip2 block/member CRCs: closing the standalone decoder does not drain unread data. ZIP entry and central directory readers use single-member decoding; the protected central directory reader also rejects trailing data. For both codec output streams, `finish()` completes compressed output while keeping the delegate open; `close()` also closes the delegate. `DeflateOutputStream.release()` only releases codec resources and does not finish output. Standalone codec users must enforce their own output-size and compression-ratio limits.
+The standalone BZip2 decoder reads one member by default; its two-argument constructor can enable concatenated members. It supports legacy randomized blocks, while the encoder writes non-randomized blocks. Read to EOF to validate all BZip2 block/member CRCs: closing the standalone decoder does not drain unread data. ZIP entry and central directory readers use single-member decoding; the protected central directory reader also rejects trailing data.
+
+The standalone XZ decoder accepts concatenated Streams by default. Pass `false` to its two-argument constructor to stop after one Stream; ZIP entry and central directory readers use this mode. Read to EOF to validate the XZ data Checks, Index, and Footer. The default maximum declared dictionary size is 64 MiB; this is not a limit on decompressed output size. The XZ encoder currently writes one LZMA2 Block for nonempty input, using a fixed 64 KiB dictionary; empty input produces a Stream without Blocks. The standalone encoder accepts an `XZCheck` selection; its default is CRC64.
+
+For the Deflate, BZip2, LZMA1, LZMA2, and XZ output streams, `finish()` completes compressed output while keeping the delegate open; `close()` also closes the delegate. `DeflateOutputStream.release()` only releases codec resources and does not finish output. Standalone codec users must enforce their own output-size and compression-ratio limits.
 
 A custom `DataFile` must correctly implement `seek()`, `getFilePointer()`, `length()`, `newFile()`, and `splitFiles()` in addition to normal reads and writes. Splitting code opens other volumes with the same configuration through `newFile()` and locates volumes through `splitFiles()`. Independent Readers also create separate seekable handles. A network stream supporting only sequential reads cannot directly replace this interface.
 
@@ -943,7 +1008,7 @@ Preserving Digital Signature bytes does not implement digital signature verifica
 The module retains `org.nervousync.zip.ZipFile` and `org.nervousync.zip.options.ZipOptions`, providing legacy methods for creation, adding, reading, extraction, deletion, password settings, comments, and merging split archives.
 
 - The legacy `ZipFile.openZipFile(...)` and the new `ArchiveFile.zipFile(...)` are different entry points.
-- The compression support described above applies to `org.nervousync.archive`; the retained legacy ZIP pipeline has not acquired Deflate64/BZip2 support through this refactor.
+- The compression support described above applies to `org.nervousync.archive`; the retained legacy ZIP pipeline has not acquired Deflate64, BZip2, LZMA, or XZ support through this refactor.
 - The examples in this guide use `org.nervousync.archive.zip.ZipOptions`.
 - Header models and options from the legacy package cannot be passed directly to the new interfaces.
 - Use the new interfaces for the certificate, dual Provider, and central directory Protection workflows described here. Do not assume equivalent capabilities in the legacy interfaces.
@@ -970,23 +1035,30 @@ To enable the large-ZIP tests controlled by a flag:
 mvn -pl archive -am -DrunLargeZipTest=true test
 ```
 
-Compression tests include `DeflateStreamTest`, `Deflate64ZipTest`, `Deflate64CentralDirectoryTest`, `BZip2StreamTest`, `ZipBZip2IntegrationTest`, `ZipBZip2FailureTest`, and `ZipBZip2CentralDirectoryTest`. They cover independent decoder/fixture interoperability, compression levels, malformed and truncated data, encryption, splitting, editing, merging, and protected central directories. Fixture provenance is documented in [`src/test/resources/deflate/README.md`](src/test/resources/deflate/README.md) and [`src/test/resources/bzip2/README.md`](src/test/resources/bzip2/README.md).
+Compression tests include `DeflateStreamTest`, `Deflate64ZipTest`, `Deflate64CentralDirectoryTest`, `BZip2StreamTest`, `ZipBZip2IntegrationTest`, `ZipBZip2FailureTest`, and `ZipBZip2CentralDirectoryTest`. LZMA/LZMA2/XZ coverage is provided by `LZMAStreamTest`, `LZMACodecTest`, `LZMAZipTest`, `LZMACentralDirectoryTest`, `LZMA2StreamTest`, `LZMA2CodecTest`, `XZStreamTest`, `XZCodecTest`, `XZZipTest`, `XZCentralDirectoryTest`. They cover independent decoder/fixture interoperability, compression levels, malformed and truncated data, encryption, splitting, editing, merging, and protected central directories. Fixture provenance is documented in [`src/test/resources/deflate/README.md`](src/test/resources/deflate/README.md), [`src/test/resources/bzip2/README.md`](src/test/resources/bzip2/README.md), [`src/test/resources/lzma/README.md`](src/test/resources/lzma/README.md), [`src/test/resources/lzma2/README.md`](src/test/resources/lzma2/README.md), [`src/test/resources/xz/README.md`](src/test/resources/xz/README.md).
 
 Run the focused compression tests from the repository root:
 
 ```shell
 mvn -pl archive -am "-Dtest=DeflateStreamTest,Deflate64ZipTest,Deflate64CentralDirectoryTest,BZip2StreamTest,ZipBZip2IntegrationTest,ZipBZip2FailureTest,ZipBZip2CentralDirectoryTest" -Dsurefire.failIfNoSpecifiedTests=false test
+mvn -pl archive -am "-Dtest=LZMAStreamTest,LZMACodecTest,LZMAZipTest,LZMACentralDirectoryTest,LZMA2StreamTest,LZMA2CodecTest,XZStreamTest,XZCodecTest,XZZipTest,XZCentralDirectoryTest" -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
-Tests are located in `src/test/java/org/nervousync/test/archive` and cover regular reads/writes, ZIP64, splitting, editing, merging, paths and links, file attributes, password/certificate credential matrices, AES/Strong Encryption, and central directory protection. Some link tests may be aborted because of local file-system or privilege limitations. Assess coverage alongside actual CI results.
+ZIP and TAR tests are located in `src/test/java/org/nervousync/archive/zip` and `src/test/java/org/nervousync/archive/tar`. ZIP tests cover regular reads/writes, ZIP64, splitting, editing, merging, paths and links, file attributes, password/certificate credential matrices, AES/Strong Encryption, and central directory protection. Some link tests may be aborted because of local file-system or privilege limitations. Assess coverage alongside actual CI results.
+
+To check TAR framing, volume boundaries, rollback and publication, run the TAR regression suite:
+
+```shell
+mvn -pl archive -am "-Dtest=Tar*Test,UstarHeaderWriterTest" -Dsurefire.failIfNoSpecifiedTests=false test
+```
 
 Also note the following current limitations:
 
-1. ZIP is the main usable container. The TAR adapter is unfinished, and no 7z container implementation is provided.
-2. ZIP entries and protected central directories support STORE/DEFLATE/DEFLATE64/BZIP2. LZMA1/LZMA2, XZ, and Zstandard are not implemented; Deflate64 writing currently uses stored or fixed-Huffman blocks.
+1. ZIP supports existing-archive edits and split merging. TAR supports READ and CREATE. TAR removal has no effect and pending edits to an existing TAR cannot be committed. The module provides no 7z archive factory.
+2. ZIP entries and protected central directories support STORE/DEFLATE/DEFLATE64/BZIP2/LZMA/XZ. `LZMA1` selects method 14 and `LZMA2` selects method 95 with XZ framing. XZ supports a single LZMA2 filter per Block; BCJ/Delta/filter chains and Zstandard are not implemented. Deflate64 writing currently uses stored or fixed-Huffman blocks.
 3. `WritableOptions`, some legacy directory-selection fields, and `StreamOwner` exist but are not fully integrated into the new `ArchiveFile` workflow. `streamOwner(CALLER)` does not guarantee that a supplied `DataFile` will remain open.
 4. Fields such as `readHiddenFiles`, `includeRootFolder`, `rootFolderInZip`, and `fileNameInZip` do not form a unified directory-selection workflow in the new write path. Control entry names through `addDirectory` arguments or the archive path passed to `openWriter`, and organize hidden-file filtering explicitly in the calling application.
-5. Hard-link creation, full ACL/ownership/arbitrary extended-attribute restoration, automatic certificate revocation checks, and certificate trust-chain policies are outside the current high-level implementation.
-6. Session publication uses temporary output and backup mechanisms but does not guarantee power-loss durability or atomic transactions across multiple volumes.
+5. Writing native hard-link entries in ZIP, full ACL/ownership/arbitrary extended-attribute restoration, automatic certificate revocation checks, and certificate trust-chain policies are outside the current high-level implementation.
+6. ZIP publishes split files separately. TAR publishes a new split set with an atomic directory move, which requires file-system support. Neither operation promises power-loss durability.
 7. Certificate preference and password fallback in `BOTH` have the conditions described above. Applications needing other credential-selection policies should explicitly organize Providers and retries.
 8. Internal round-trip tests do not replace third-party interoperability fixtures. Before enabling certificates, Strong Encryption, or protected central directories, verify that the consuming tool supports the corresponding ZIP extensions.

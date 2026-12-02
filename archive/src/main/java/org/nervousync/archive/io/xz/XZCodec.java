@@ -17,7 +17,7 @@
 
 package org.nervousync.archive.io.xz;
 
-import org.nervousync.archive.enumerations.XZCheck;
+import org.nervousync.archive.enumerations.xz.XZCheck;
 import org.nervousync.security.CryptoAdaptor;
 import org.nervousync.utils.commons.RawUtils;
 import org.nervousync.utils.security.DigestUtils;

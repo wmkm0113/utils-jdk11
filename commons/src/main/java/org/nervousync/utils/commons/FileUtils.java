@@ -38,7 +38,6 @@ import java.util.zip.CRC32;
  * @author Steven Wee	<a href="mailto:wmkm0113@gmail.com">wmkm0113@gmail.com</a>
  * @version $Revision: 1.2.0 $ $Date: Jan 13, 2010 11:08:14 $
  */
-@SuppressWarnings({"unused", "UnusedReturnValue"})
 public final class FileUtils {
 	/**
 	 * <span class="en-US">Multilingual supported logger instance</span>
@@ -582,9 +581,9 @@ public final class FileUtils {
 		if (targetPath == null) {
 			return readFileBytes(FileUtils.getFile(resourceLocation));
 		}
-		if (targetPath.getFilePath().toLowerCase().endsWith(Globals.URL_PROTOCOL_JAR)) {
+		if (targetPath.getFilePath().toLowerCase(Locale.ROOT).endsWith(Globals.URL_PROTOCOL_JAR)) {
 			return FileUtils.readJarEntryBytes(targetPath.getFilePath(), targetPath.getEntryPath());
-		} else if (targetPath.getFilePath().toLowerCase().endsWith(Globals.URL_PROTOCOL_ZIP)) {
+		} else if (targetPath.getFilePath().toLowerCase(Locale.ROOT).endsWith(Globals.URL_PROTOCOL_ZIP)) {
 			try {
 				return COMPRESS_OPERATOR.entryBytes(targetPath);
 			} catch (IOException ignored) {
@@ -2236,7 +2235,7 @@ public final class FileUtils {
 			return Boolean.FALSE;
 		}
 
-		if (filePath.toLowerCase().endsWith(Globals.URL_PROTOCOL_JAR)) {
+		if (filePath.toLowerCase(Locale.ROOT).endsWith(Globals.URL_PROTOCOL_JAR)) {
 			try (JarFile jarFile = new JarFile(getFile(filePath))) {
 				return jarFile.getJarEntry(entryPath) != null;
 			} catch (Exception e) {
@@ -2245,7 +2244,7 @@ public final class FileUtils {
 					LOGGER.debug("Stack_Message_Error", e);
 				}
 			}
-		} else if (filePath.toLowerCase().endsWith(Globals.URL_PROTOCOL_ZIP)) {
+		} else if (filePath.toLowerCase(Locale.ROOT).endsWith(Globals.URL_PROTOCOL_ZIP)) {
 			return COMPRESS_OPERATOR.entryExists(TargetPath.newInstance(filePath, entryPath));
 		}
 		return Boolean.FALSE;

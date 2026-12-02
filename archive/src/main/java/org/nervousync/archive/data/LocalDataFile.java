@@ -17,6 +17,7 @@
 
 package org.nervousync.archive.data;
 
+import jakarta.annotation.Nonnull;
 import org.nervousync.archive.core.DataFile;
 import org.nervousync.archive.enumerations.OpenMode;
 import org.nervousync.commons.Globals;
@@ -24,7 +25,13 @@ import org.nervousync.utils.commons.FileUtils;
 import org.nervousync.utils.commons.StringUtils;
 
 import java.io.*;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * <h2 class="en-US">Local data file implement class</h2>
@@ -92,10 +99,18 @@ public final class LocalDataFile extends RandomAccessFile implements DataFile {
 	}
 
 	@Override
+	public FileInputStream inputStream() throws IOException {
+		return new FileInputStream(this.filePath);
+	}
+
+	@Override
+	@Nonnull
 	public List<String> splitFiles() throws IOException {
-		String fileName = StringUtils.getFilename(this.filePath);
+		String filePath = StringUtils.replace(this.filePath, "/", Globals.DEFAULT_PAGE_SEPARATOR);
+		filePath = StringUtils.replace(filePath, "\\", Globals.DEFAULT_PAGE_SEPARATOR);
+		String fileName = StringUtils.getFilename(filePath);
 		String baseName = fileName.substring(0, fileName.lastIndexOf('.'));
-		int index = this.filePath.lastIndexOf(Globals.DEFAULT_PAGE_SEPARATOR);
+		int index = filePath.lastIndexOf(Globals.DEFAULT_PAGE_SEPARATOR);
 		String folderPath = index == Globals.DEFAULT_VALUE_INT ? "." : filePath.substring(0, index);
 		return FileUtils.listFiles(FileUtils.getFile(folderPath), (dir, name) -> {
 			if (dir != null && dir.isDirectory() && dir.exists() && name != null) {
@@ -109,6 +124,25 @@ public final class LocalDataFile extends RandomAccessFile implements DataFile {
 	}
 
 	@Override
+	@Nonnull
+	public List<String> splitFiles(final String regex) throws IOException {
+		Path directory = Path.of(this.filePath).toAbsolutePath().getParent();
+		List<String> volumePaths = new ArrayList<>();
+		try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory)) {
+			Pattern pattern = Pattern.compile(regex);
+			for (Path entry : entries) {
+				if (pattern.matcher(entry.getFileName().toString()).matches() && Files.isRegularFile(entry)) {
+					volumePaths.add(entry.toString());
+				}
+			}
+		} catch (DirectoryIteratorException e) {
+			throw e.getCause();
+		}
+		return volumePaths;
+	}
+
+	@Override
+	@Nonnull
 	public DataFile newFile(final String filePath, final String mode) throws IOException {
 		return new LocalDataFile(filePath, StringUtils.isEmpty(mode) ? this.currentMode() : mode);
 	}
@@ -122,7 +156,7 @@ public final class LocalDataFile extends RandomAccessFile implements DataFile {
 	 * @param mode     <span class="en-US">Data file open mode</span>
 	 *                 <span class="zh-CN">文件打开模式</span>
 	 */
-	private static OpenMode openMode(final String filePath, final String mode) {
+	private static OpenMode openMode(final String filePath, @Nonnull final String mode) {
 		if (mode.equalsIgnoreCase("r")) {
 			return OpenMode.READ;
 		} else {

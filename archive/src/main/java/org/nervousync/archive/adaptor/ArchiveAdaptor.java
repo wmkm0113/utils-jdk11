@@ -146,6 +146,19 @@ public abstract class ArchiveAdaptor implements AutoCloseable {
 	public abstract Optional<ResourceWriter> openWriter(final String entryPath, final String comment) throws IOException;
 
 	/**
+	 * <h3 class="en-US">Add folder to current archive file</h3>
+	 * <h3 class="zh-CN">添加文件夹到当前压缩包</h3>
+	 *
+	 * @param rootPath   <span class="en-US">Entry root path</span>
+	 *                   <span class="zh-CN">条目根路径</span>
+	 * @param folderPath <span class="en-US">Folder path</span>
+	 *                   <span class="zh-CN">文件夹路径</span>
+	 * @throws IOException <span class="en-US">If an error occurs when add folder to archive file</span>
+	 *                     <span class="zh-CN">执行中出错</span>
+	 */
+	public abstract void addDirectory(final String rootPath, final String folderPath) throws IOException;
+
+	/**
 	 * <h3 class="en-US">Extract to the target path</h3>
 	 * <h3 class="zh-CN">释放到目标地址</h3>
 	 *

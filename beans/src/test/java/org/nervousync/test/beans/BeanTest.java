@@ -26,7 +26,6 @@ import java.math.BigInteger;
 import java.util.HashMap;
 import java.util.Map;
 
-@SuppressWarnings("unused")
 public final class BeanTest extends BaseTest {
 
     @Test

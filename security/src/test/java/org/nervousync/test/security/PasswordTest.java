@@ -25,6 +25,9 @@ import org.nervousync.security.password.impl.PBKDF2EncoderImpl;
 import org.nervousync.test.BaseTest;
 import org.nervousync.utils.password.PasswordUtils;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 public final class PasswordTest extends BaseTest {
 
 	@AfterEach
@@ -38,11 +41,11 @@ public final class PasswordTest extends BaseTest {
 		PasswordUtils.initialize(64, 3, 1);
 		String encPwd = PasswordUtils.encode("TestPassword");
 		this.logger.info("Password_Encode", "Argon2id", encPwd);
-		this.logger.info("Password_Verify", PasswordUtils.verify("TestPassword", encPwd));
-		this.logger.info("Password_Upgrade", PasswordUtils.needsUpgrade(encPwd));
+		assertTrue(PasswordUtils.verify("TestPassword", encPwd));
+		assertFalse(PasswordUtils.needsUpgrade(encPwd));
 		PasswordUtils.destroy();
 		PasswordUtils.initialize(128, 3, 1);
-		this.logger.info("Password_Upgrade", PasswordUtils.needsUpgrade(encPwd));
+		assertTrue(PasswordUtils.needsUpgrade(encPwd));
 	}
 
 	@Test
@@ -51,11 +54,11 @@ public final class PasswordTest extends BaseTest {
 		PasswordUtils.initialize(Globals.DEFAULT_VALUE_INT);
 		String encPwd = PasswordUtils.encode("TestPassword");
 		this.logger.info("Password_Encode", "bcrypt", encPwd);
-		this.logger.info("Password_Verify", PasswordUtils.verify("TestPassword", encPwd));
-		this.logger.info("Password_Upgrade", PasswordUtils.needsUpgrade(encPwd));
+		assertTrue(PasswordUtils.verify("TestPassword", encPwd));
+		assertFalse(PasswordUtils.needsUpgrade(encPwd));
 		PasswordUtils.destroy();
 		PasswordUtils.initialize(14);
-		this.logger.info("Password_Upgrade", PasswordUtils.needsUpgrade(encPwd));
+		assertTrue(PasswordUtils.needsUpgrade(encPwd));
 	}
 
 	@Test
@@ -64,10 +67,10 @@ public final class PasswordTest extends BaseTest {
 		PasswordUtils.initialize(PBKDF2EncoderImpl.Algorithm.SHA256, 60000);
 		String encPwd = PasswordUtils.encode("TestPassword");
 		this.logger.info("Password_Encode", "PBKDF2", encPwd);
-		this.logger.info("Password_Verify", PasswordUtils.verify("TestPassword", encPwd));
-		this.logger.info("Password_Upgrade", PasswordUtils.needsUpgrade(encPwd));
+		assertTrue(PasswordUtils.verify("TestPassword", encPwd));
+		assertFalse(PasswordUtils.needsUpgrade(encPwd));
 		PasswordUtils.destroy();
 		PasswordUtils.initialize(PBKDF2EncoderImpl.Algorithm.SHA512, 100000);
-		this.logger.info("Password_Upgrade", PasswordUtils.needsUpgrade(encPwd));
+		assertTrue(PasswordUtils.needsUpgrade(encPwd));
 	}
 }

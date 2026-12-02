@@ -445,6 +445,7 @@ public final class SystemUtils {
 	 *                 <span class="zh-CN">执行的程序</span>
 	 */
 	public static void registerShutdownHook(@Nonnull final Runnable runnable) {
+		Objects.requireNonNull(runnable, "runnable");
 		Runtime.getRuntime().addShutdownHook((runnable instanceof Thread) ? (Thread) runnable : new Thread(runnable));
 	}
 

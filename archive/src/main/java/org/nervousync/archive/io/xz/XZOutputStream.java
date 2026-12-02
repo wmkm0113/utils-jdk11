@@ -16,8 +16,8 @@
  */
 package org.nervousync.archive.io.xz;
 
-import org.nervousync.archive.enumerations.XZCheck;
-import org.nervousync.archive.io.CountingOutputStream;
+import org.nervousync.archive.enumerations.xz.XZCheck;
+import org.nervousync.archive.io.counting.CountingOutputStream;
 import org.nervousync.archive.io.lzma.LZMA2OutputStream;
 import org.nervousync.utils.commons.RawUtils;
 

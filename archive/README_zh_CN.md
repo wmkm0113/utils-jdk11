@@ -2,8 +2,7 @@
 
 [English](README.md) | [简体中文](README_zh_CN.md) | [繁體中文](README_zh_TW.md)
 
-`utils-archive` 是 Nervousync Java Utilities 的归档模块，当前主要实现
-ZIP 的创建、读取、解压、修改和分卷合并，并提供密码、证书及中央目录保护功能。
+`utils-archive` 是 Nervousync Java Utilities 的归档模块，支持创建和读取 ZIP、TAR 及其分卷归档。ZIP 还支持编辑已有归档、合并分卷、密码和证书加密，以及中央目录保护。
 
 本文以当前分支的 `org.nervousync.archive` 接口为主。模块中还保留了旧的
 `org.nervousync.zip` 接口，两套接口的选项与模型不能混用。
@@ -14,32 +13,43 @@ ZIP 的创建、读取、解压、修改和分卷合并，并提供密码、证�
 - [依赖与运行环境](#依赖与运行环境)
 - [核心接口与默认值](#核心接口与默认值)
 - [会话提交与回滚](#会话提交与回滚)
+- [TAR 归档](#tar-归档)
 - [创建压缩包与添加文件](#创建压缩包与添加文件)
 - [流式写入](#流式写入)
 - [查询与枚举条目](#查询与枚举条目)
 - [读取与解压](#读取与解压)
 - [压缩算法与压缩等级](#压缩算法与压缩等级)
 - [密码加密](#密码加密)
-- [pkware-强加密](#pkware-强加密)
+- [PKWARE 强加密](#pkware-强加密)
 - [证书加密与解密](#证书加密与解密)
 - [中央目录保护](#中央目录保护)
 - [分卷压缩包](#分卷压缩包)
-- [zip64-与大文件](#zip64-与大文件)
-- [修改删除与覆盖](#修改删除与覆盖)
-- [文件属性目录与链接](#文件属性目录与链接)
+- [ZIP64 与大文件](#zip64-与大文件)
+- [修改、删除与覆盖](#修改删除与覆盖)
+- [文件属性、目录与链接](#文件属性目录与链接)
 - [资源限制与校验](#资源限制与校验)
-- [临时文件并发与资源生命周期](#临时文件并发与资源生命周期)
+- [临时文件、并发与资源生命周期](#临时文件并发与资源生命周期)
 - [底层接口与格式模型](#底层接口与格式模型)
 - [旧接口兼容](#旧接口兼容)
 - [测试与当前限制](#测试与当前限制)
 
 ## 功能范围
 
+| 操作 | ZIP | TAR |
+|------|-----|-----|
+| 新建归档、按路径查询条目、读取普通文件、整包解压 | 支持 | 支持 |
+| 读写分卷归档 | 原生 ZIP 分卷和连续编号分卷 | STREAM、GNU 和 PAX 分卷 |
+| 编辑已有归档，替换或删除条目 | 支持 | 不支持 |
+| 将分卷合并为新的单卷归档 | 支持 | 未提供合并操作 |
+| 密码、证书和中央目录保护 | 支持 | 不支持加密 |
+
+下表列出 ZIP 的功能。TAR 的压缩格式、卷名规则和使用示例见 [TAR 归档](#tar-归档)。
+
 | 功能           | 当前实现                                                             |
 |----------------|----------------------------------------------------------------------|
 | ZIP 创建与读取 | 支持本地文件和基于 `DataFile` 的可随机访问数据源                     |
 | 文件与目录写入 | 支持文件、显式目录条目、符号链接及带元数据的流式写入                 |
-| 压缩算法 | ZIP 条目读写支持 STORE、DEFLATE、DEFLATE64、BZIP2 |
+| 压缩算法 | ZIP 条目读写支持 STORE、DEFLATE、DEFLATE64、BZIP2、LZMA（方法 14）和 XZ（方法 95） |
 | 查询与解压     | 按路径查询、条目输入流、单条目提取、整包解压                         |
 | 修改           | 在已有包中新增、替换、删除条目，关闭会话时重写并发布                 |
 | 大文件         | ZIP64 AUTO、ALWAYS、NEVER；大小与偏移使用 `long`                     |
@@ -56,9 +66,7 @@ ZIP 的创建、读取、解压、修改和分卷合并，并提供密码、证�
 | 结构解析       | Local/Central Header、Data Descriptor、ZIP64、扩展字段和可选目录记录 |
 | 资源限制       | 条目数、单条目与总大小、输入大小、头大小、压缩比、路径深度与名称长度 |
 
-`TAR` 入口与相关压缩枚举已经存在，但 `TarAdaptor`
-的读写、解压、提交目前仍为空实现。不能把
-TAR、TAR.GZ、TAR.BZ2、TAR.XZ 或 7z 容器当作本模块当前可用功能。
+模块还提供独立的 DEFLATE/Deflate64、BZip2、LZMA1、LZMA2 和 XZ 编解码流。公共归档工厂支持 ZIP 和 TAR，目前没有 7z 容器读写器。
 
 ## 依赖与运行环境
 
@@ -121,6 +129,7 @@ Bouncy Castle。Commons Compress 在当前模块 POM 中为 **test**
 | `ResourceReader` | 读取或提取一个条目                                         |
 | `ArchiveOptions` | 字符集、校验、严格模式、凭据提供器、资源限制               |
 | `ZipOptions`     | 压缩、加密、中央目录保护、分卷、ZIP64、重复条目策略        |
+| `TarOptions` | TAR 分卷布局、发现规则、输出卷大小与命名，以及可选的普通文件条目正文压缩 |
 | `ExtractOptions` | 目标覆盖、属性恢复、链接、安全路径和继续解压策略           |
 
 ### 打开模式
@@ -132,6 +141,11 @@ import org.nervousync.archive.core.ResourceReader;
 import org.nervousync.archive.core.ResourceWriter;
 import org.nervousync.archive.data.LocalDataFile;
 import org.nervousync.archive.enumerations.*;
+import org.nervousync.archive.enumerations.zip.AesVendor;
+import org.nervousync.archive.enumerations.zip.PasswordPurpose;
+import org.nervousync.archive.enumerations.zip.StrongAccessMode;
+import org.nervousync.archive.tar.TarOptions;
+import org.nervousync.archive.zip.ZipOptions.SplitType;
 import org.nervousync.archive.options.ArchiveOptions;
 import org.nervousync.archive.options.ExtractOptions;
 import org.nervousync.archive.security.certificate.CertificateCredentials;
@@ -140,11 +154,6 @@ import org.nervousync.archive.security.certificate.PKCS12CertificateProvider;
 import org.nervousync.archive.security.password.PasswordCredentials;
 import org.nervousync.archive.security.password.PasswordProvider;
 import org.nervousync.archive.zip.ZipOptions;
-import org.nervousync.archive.zip.models.central.CentralDirectory;
-import org.nervousync.archive.zip.models.central.EndCentralDirectoryRecord;
-import org.nervousync.archive.zip.models.central.Zip64EndCentralDirectory;
-import org.nervousync.archive.zip.models.header.GeneralFileHeader;
-import org.nervousync.archive.zip.operator.ZipFileOperator;
 import org.nervousync.commons.zip.ZipGlobals;
 import org.nervousync.enumerations.zip.Zip64Mode;
 
@@ -181,12 +190,13 @@ import java.util.TimeZone;
 | 密码编码                           | `PasswordProvider.fixed(password)` 默认为旧式低字节编码，传入 `true` 使用 UTF-8           |
 | `ArchiveOptions.verify` / `strict` | `true` / `true`                             |
 | 密码/证书提供器                    | `none()`                                    |
-| 压缩方法/等级                      | DEFLATE / 5                                 |
+| TAR 布局 / 条目正文压缩格式 | 单卷 / RAW |
+| ZIP 压缩方法 / 级别 | DEFLATE / 5 |
 | 条目加密、中央目录压缩/加密/哈希   | 默认关闭                                    |
 | `aesCrypto(bits)` 的 AES 版本      | AE-2；可用重载显式指定                      |
 | ZIP64                              | AUTO                                        |
-| 分卷                               | 关闭；类型默认 DETECT，写入时请显式选择类型 |
-| 重复名称                           | `DuplicatePolicy.LAST`                      |
+| ZIP 分卷 | 关闭，默认类型为 DETECT。写入时显式选择类型 |
+| ZIP 重复名称 | `DuplicatePolicy.LAST` |
 | DOS 时间使用的时区                 | `TimeZone.getDefault()`                     |
 | 解压覆盖                           | `OverrideMode.NEWER`                        |
 | 解压不安全条目                     | `UnsafePolicy.REJECT`                       |
@@ -196,9 +206,7 @@ import java.util.TimeZone;
 
 ## 会话提交与回滚
 
-`ArchiveFile.close()` 对可写会话调用提交。
-`ResourceWriter.finish()`
-只完成并注册当前条目；归档会话关闭时才合并临时条目、写出目录和结束记录并发布文件。
+`ArchiveFile.close()` 提交可写会话。`ResourceWriter.finish()` 只完成并登记当前条目。提交 ZIP 时会生成中央目录和结束记录；提交 TAR 时会写入条目头、正文、填充和结束块，再发布归档文件或分卷目录。
 
 必须注意：Java 的 try-with-resources 在代码块抛出异常时仍调用
 `close()`。`ArchiveFile`
@@ -218,24 +226,71 @@ static void writeArchive(Path target, ArchiveOptions options,
 	Files.createDirectories(target.toAbsolutePath().getParent());
 	try (ArchiveFile archive = ArchiveFile.zipFile(
 			new LocalDataFile(target.toString(), "rw"), options, zipOptions)) {
+		runWriteAction(archive, action);
+	}
+}
+
+static void runWriteAction(ArchiveFile archive, ArchiveAction action) throws Exception {
+	try {
+		action.run(archive);
+	} catch (Exception | Error failure) {
 		try {
-			action.run(archive);
-		} catch (Exception | Error failure) {
-			try {
-				archive.rollback();
-			} catch (Exception rollbackFailure) {
-				if (rollbackFailure != failure) {
-					failure.addSuppressed(rollbackFailure);
-				}
+			archive.rollback();
+		} catch (Exception rollbackFailure) {
+			if (rollbackFailure != failure) {
+				failure.addSuppressed(rollbackFailure);
 			}
-			throw failure;
 		}
+		throw failure;
 	}
 }
 ```
 
 提交自身失败时，`ArchiveFile.close()` 会尝试回滚，并把回滚异常添加为
 suppressed exception。调用 `rollback()` 后不应继续复用该写会话。
+
+## TAR 归档
+
+使用 `ArchiveFile.tarFile(dataFile, archiveOptions, tarOptions, framing)` 打开 TAR。调用方显式指定 `framing`：普通 TAR 使用 `RAW`，tar.gz 使用 `GZIP`，tar.bz2 使用 `BZIP2_STREAM`，tar.xz 使用 `XZ`。读写单卷归档时，使用 `TarOptions.newBuilder().build()` 即可。
+
+### 分卷布局与压缩顺序
+
+| 布局 | `splitFirst = false` | `splitFirst = true` |
+|------|----------------------|---------------------|
+| `TarOptions.SplitType.STREAM` | 先压缩整条 TAR 流，再切分压缩后的字节。读取时先拼接各卷，再解压。 | 先切分逻辑 TAR 流，再对每卷独立编码。 |
+| `TarOptions.SplitType.GNU` 或 `PAX` | 创建时仅支持 RAW。 | 支持 RAW、GZIP、BZIP2_STREAM 和 XZ。原生卷头记录文件跨卷续写的信息。 |
+
+写入重载 `splitArchive(type, splitFirst, maxVolumeBytes, volumeTemplate)` 限制每个**物理卷文件**的最大字节数，包含压缩格式开销和续卷头。使用前缀 `"part"` 会生成 `part.000001`、`part.000002` 等文件。若要调整六位卷号的位置，可在模板中放入一个 `{count}`。若上限不足以容纳必要数据，提交可能失败。
+
+CREATE 模式需要一个尚不存在的目标路径。提交时，整组卷作为**目录**原子发布到该路径。读取时传入**首卷文件**的路径，并复用创建时的压缩格式和选项。已有分卷集若采用其他命名规则，可用读取重载 `splitArchive(type, splitFirst, filenameRegex, pathComparator)` 查找各卷并确定读取顺序。
+
+```java
+static void writeAndExtractSplitTar(Path target, Path source, Path destination,
+                                    long maxVolumeBytes) throws Exception {
+	ArchiveOptions options = ArchiveOptions.newBuilder().build();
+	TarOptions volumes = TarOptions.newBuilder()
+			.splitArchive(TarOptions.SplitType.STREAM, true, maxVolumeBytes, "part")
+			.build();
+	CompressionFraming framing = CompressionFraming.GZIP;
+
+	Files.createDirectories(target.toAbsolutePath().getParent());
+	try (ArchiveFile archive = ArchiveFile.tarFile(
+			new LocalDataFile(target.toString(), "rw"), options, volumes, framing)) {
+		runWriteAction(archive, session -> session.addFile("data/payload.bin", source.toString(), ""));
+	}
+	Path firstVolume = target.resolve(volumes.volumeName(1));
+	try (ArchiveFile archive = ArchiveFile.tarFile(
+			new LocalDataFile(firstVolume.toString(), "r"), options, volumes, framing)) {
+		archive.extract(destination, ExtractOptions.newBuilder().build());
+	}
+}
+```
+
+在 READ 模式下，TAR 适配器为条目路径和逻辑数据偏移建立索引。可用 `entry(path)` 查找普通文件，再用 `openReader(entry)` 读取限定在该条目正文范围内的数据。本地未压缩的单卷 TAR 可直接定位到正文；读取压缩或分卷 TAR 中的条目时，可能需要从头读取。整包解压按配置的覆盖、链接和元数据策略还原支持的文件类型。
+
+遍历目录时，TAR 会暂存普通文件、目录（含空目录）、符号链接和识别出的硬链接。写入器使用 USTAR 条目头，必要时添加 PAX 扩展。读取器支持相应的 V7、USTAR、GNU 和 PAX 记录，包括 GNU 长文件名和长链接目标。目前不支持解压稀疏文件。
+
+当 `splitFirst` 为 false 时，`TarOptions.Builder.compression(...)` 配置普通文件条目正文的压缩方式。读取该条目得到的是实际存储的字节。要生成常规的 tar.gz、tar.bz2 或 tar.xz，请将条目压缩格式保留为 RAW，并通过归档工厂的 `framing` 参数选择整包压缩格式。
 
 ## 创建压缩包与添加文件
 
@@ -252,11 +307,7 @@ static void createBasicZip(Path target, Path sourceFile, Path sourceFolder) thro
 }
 ```
 
-`addDirectory(rootPath, folderPath)`
-把枚举得到的源文件按相对路径添加到给定包内根路径；`rootPath`
-可用空字符串。该便捷方法目前基于 `FileUtils.listFiles()`
-，不能代替对空目录和链接的完整文件树遍历。需要精确保留这些结构时，应自行遍历并使用
-`ResourceWriter.write(Path)`。
+`addDirectory(rootPath, folderPath)` 会按源文件的相对路径将其添加到指定的归档目录。`rootPath` 可以是空字符串。ZIP 的这个便捷方法使用 `FileUtils.listFiles()`。若需完整保留空目录和链接，请自行遍历文件树，并调用 `ResourceWriter.write(Path)`。
 
 通过 Writer 添加文件时，`Path`、`File` 和 `String` 都有对应写入入口：
 
@@ -302,8 +353,7 @@ static void writeStream(Path target, InputStream source) throws Exception {
 `writer.finish()`。Writer 会按实际数据计算
 CRC、原始大小、最终存储大小，而不是要求调用者填写加密开销。
 
-写入链路为：原始数据计数/CRC → 可选压缩 → 可选加密 →
-条目临时文件。提交时再将条目数据合并到最终 ZIP。
+写入 ZIP 时，先统计原始字节数并计算 CRC，再按配置压缩、加密，写入条目临时文件。提交时将条目数据合入最终 ZIP。
 
 `openStream(long)` 的参数是 **DOS 日期时间打包值**，不是
 epoch 毫秒。需要传递时间属性时优先使用
@@ -314,31 +364,7 @@ epoch 毫秒。需要传递时间属性时优先使用
 `ArchiveFile.entry(path)` 返回 `Optional<ArchiveEntry>`
 ，适合已知包内路径的查询。创建或编辑期间的待提交结果不应通过旧的目录索引判断，提交后重新打开可读取最终状态。
 
-当前 `ArchiveFile` 尚未提供枚举所有条目的便捷方法。需要完整目录时，可通过
-`ZipFileOperator` 读取中央目录：
-
-```java
-static List<ArchiveEntry> listEntries(Path source, ArchiveOptions options,
-                                      ZipOptions zipOptions) throws Exception {
-	try (ZipFileOperator operator = new ZipFileOperator(
-			new LocalDataFile(source.toString(), "r"), options, zipOptions)) {
-		EndCentralDirectoryRecord end = operator.readEndCentralDirectoryRecord();
-		Zip64EndCentralDirectory zip64 = operator.readZip64EndCentralDirectory(end);
-		CentralDirectory central = operator.readCentralDirectory(end, zip64);
-		List<ArchiveEntry> result = new ArrayList<>();
-		for (GeneralFileHeader header : central.getFileHeaders()) {
-			result.add(ArchiveEntry.describe(header, zipOptions.getTimeZone(), options.isStrict()));
-		}
-		return result;
-	}
-}
-```
-
-`getFileHeaders()` 包含原始中央目录中的条目，包括重复名称；
-`entryHeaders()` 返回应用重复名称策略后选中的条目。底层
-`ZipFileOperator` 不等同于完整的 `ZipAdaptor`
-会话校验；上述示例适合目录检查，常规读取和解压仍通过
-`ArchiveFile`。
+会话 API 支持按已知路径查找条目。ZIP 和 TAR 均未提供公开的条目迭代器。要解压全部内容，请调用 `extract(...)`。ZIP 中央目录由 `ZipAdaptor` 在内部解析。
 
 ## 读取与解压
 
@@ -414,6 +440,8 @@ static void extractOne(Path source, String entryPath, Path target,
 | `DEFLATE` | 8 | `0..9`，压缩使用 JDK 原始 DEFLATE 模式 |
 | `DEFLATE64` | 9 | `0` 输出未压缩块；`1..9` 提高匹配长度搜索上限，使用固定 Huffman 编码 |
 | `BZIP2` | 12 | `1..9` 对应 100000..900000 字节的块容量；`0` 映射为 `1` |
+| `LZMA1` | 14 | ZIP LZMA；`0..9` 对应 64 KiB..8 MiB 字典与 32..273 的匹配长度上限；`0` 仍会压缩 |
+| `LZMA2` | 95 | ZIP XZ，内部使用 LZMA2；`0..9` 调整匹配搜索，字典固定为 64 KiB；`0` 仍会压缩 |
 
 `ZipOptions.Builder.compressionLevel(...)` 仅接受 `0..9`，默认值为 `5`，不接受 JDK 的特殊等级 `-1`。BZip2 等级 `0` 仍会压缩数据；需要禁用压缩时请选择 `STORE`。
 
@@ -433,7 +461,17 @@ static void createBzip2Zip(Path target, Path source) throws Exception {
 }
 ```
 
-向同一辅助方法传入 `CompressionAlgorithm.DEFLATE64` 即可选择 Deflate64。需要按相同算法和等级压缩中央目录时，可用 `ZipOptions.newBuilder(options).enableCentralDirectoryCompress().build()` 复制并调整选项。
+向同一辅助方法传入 `CompressionAlgorithm.DEFLATE64`、`CompressionAlgorithm.LZMA1` 或 `CompressionAlgorithm.LZMA2`，即可分别选择 Deflate64、ZIP LZMA（方法 14）或 ZIP XZ（方法 95）。在 ZIP 中，`LZMA2` 选项使用完整 XZ 封装，不会直接把原始 LZMA2 数据作为条目写入。需要按相同算法和等级压缩中央目录时，可用 `ZipOptions.newBuilder(options).enableCentralDirectoryCompress().build()` 复制并调整选项。
+
+```java
+static ZipOptions zipLzmaOptions() throws Exception {
+	return compressionOptions(CompressionAlgorithm.LZMA1, 5);
+}
+
+static ZipOptions zipXzOptions() throws Exception {
+	return compressionOptions(CompressionAlgorithm.LZMA2, 5);
+}
+```
 
 需要固定 DOS 时间的时区或在现有配置上调整参数时，可以复制选项：
 
@@ -449,8 +487,11 @@ static ZipOptions utcOptions(ZipOptions source) throws Exception {
 - BZip2 使用模块自身的 `BZip2InputStream` 和 `BZip2OutputStream`。ZIP 条目 CRC-32 与 BZip2 的块/成员 CRC 是分别执行的完整性检查。
 - 目录条目按 STORE 写入，且不进行条目数据加密。
 - 压缩方法与等级通过 `ZipOptions` 配置，不是从 `ArchiveEntry` 读取。同一个会话中逐条选择不同算法的专用配置入口尚未提供。
-- `LZMA1`、`LZMA2` 仅为预留枚举值，尚无可用的 ZIP 编解码实现；XZ、Zstandard 也未实现。描述器或枚举存在不代表相应格式已经可用。
-- 优先考虑 ZIP 通用兼容性时使用 DEFLATE。选择 Deflate64、BZip2 或受保护中央目录前，应确认接收工具支持对应扩展。
+- `LZMA1` 使用模块自身的 LZMA1 编解码器及 ZIP 方法 14 封装。条目写入包含流结束标记，并设置对应的 ZIP 标志位。
+- `LZMA2` 对应 ZIP 方法 95，通过完整 XZ 容器封装原始 LZMA2 数据。XZ 解码支持多个 Block，每个 Block 仅含一个 LZMA2 过滤器，支持 NONE、CRC32、CRC64、SHA256 数据校验类型；不支持 BCJ、Delta 或过滤器链。ZIP XZ 写入默认采用 CRC64。
+- LZMA1 和 LZMA2/XZ 的等级 `0` 仍会压缩数据。这些等级用于调整本实现的字典或匹配搜索行为，不等同于外部 LZMA/XZ 工具的预设等级。
+- 目前尚未实现 Zstandard。读写 tar.xz 归档请使用 `ArchiveFile.tarFile(..., CompressionFraming.XZ)`。
+- 优先考虑 ZIP 通用兼容性时使用 DEFLATE。选择 Deflate64、BZip2、LZMA、XZ 或受保护中央目录前，应确认接收工具支持对应扩展。
 
 ## 密码加密
 
@@ -664,7 +705,7 @@ static ZipOptions hashedDirectoryOptions() throws Exception {
 }
 ```
 
-中央目录压缩复用 ZIP 选项的压缩方法与等级，支持 STORE、DEFLATE、DEFLATE64、BZIP2。与条目压缩一致，BZIP2 等级 `0` 映射为块大小 `1`。编辑和分卷合并可以读取并重新生成这些方法压缩的中央目录。哈希针对变换前的中央目录字节计算；它与 AES 条目认证码是不同机制，也不等同于数字签名。
+中央目录压缩复用 ZIP 选项的压缩方法与等级，支持 STORE、DEFLATE、DEFLATE64、BZIP2、LZMA（方法 14）和 XZ（方法 95），分别通过 `CompressionAlgorithm.LZMA1` 和 `CompressionAlgorithm.LZMA2` 选择 LZMA 与 XZ。与条目压缩一致，BZIP2 等级 `0` 映射为块大小 `1`。编辑和分卷合并可以读取并重新生成这些方法压缩的中央目录。哈希针对变换前的中央目录字节计算；它与 AES 条目认证码是不同机制，也不等同于数字签名。
 
 支持的哈希常量后缀包括 `NONE`、`CRC32`、`MD5`、`SHA1`、
 `RIPEMD160`、`SHA256`、`SHA384`、`SHA512`，前缀为
@@ -711,6 +752,8 @@ Provider 与证书 Provider，因为它们分别负责两层数据。每一层�
 BOTH。打开受加密中央目录保护的包时就需要目录解密凭据，不能等到读取某个条目时才提供。
 
 ## 分卷压缩包
+
+本节介绍 ZIP 分卷。TAR 的分卷布局与压缩顺序见 [TAR 归档](#tar-归档)。
 
 ### 配置分卷
 
@@ -920,8 +963,7 @@ static ExtractOptions linkExtractionOptions() throws Exception {
 实现会检查链接目标和路径组件，处理已识别硬链接的前向依赖、并拒绝依赖环或越界目标。Windows
 创建符号链接可能需要相应权限；硬链接也受操作系统和文件系统限制。
 
-当前 Writer 接受 FILE、DIRECTORY、SYMBOLIC_LINK；不提供原生
-HARD_LINK 元数据写入。读取/提取硬链接与写入硬链接是不同能力。
+ZIP 写入器支持 FILE、DIRECTORY 和 SYMBOLIC_LINK，未提供原生 HARD_LINK 元数据写入。读取已有硬链接并解压与创建硬链接条目是两项不同的功能。
 
 ## 资源限制与校验
 
@@ -980,6 +1022,7 @@ ASCII 密码另由 `PasswordCredentials.of(password, utf8Encoding)` 控制。
 
 ### 校验行为
 
+- TAR 会校验条目头的校验和与布局。建立索引时检查条目数、名称长度、单条目大小、正文总大小及扩展元数据上限。TAR 文件头没有 ZIP 式的正文 CRC。
 - 普通 ZIP 条目按配置校验 CRC、大小与资源限制。
 - AE-1 保留 CRC，AE-2 依赖 AES 认证数据；认证失败会抛出异常。
 - 强加密检查凭据、解密验证块与对应算法的数据结束条件。
@@ -996,8 +1039,7 @@ ASCII 密码另由 `PasswordCredentials.of(password, utf8Encoding)` 控制。
 
 ### 写入与发布
 
-每个条目单独写入会话临时文件，数据经过流式压缩/加密，不要求把条目完整放入内存。最终
-ZIP 由提交阶段生成，因此这不是直接向 HTTP 响应连续输出完整压缩包的高层接口。
+写入 ZIP 时，每个新条目分别暂存到会话临时文件，压缩和加密按流进行，无需将整个条目读入内存。最终 ZIP 在提交时生成，高层接口无法将整包直接流式写入 HTTP 响应。
 
 临时工作目录位于目标父目录，名称形如 `.nervousync-zip-*`
 。必须保证源、目标及暂存数据的磁盘空间；修改已有包时还可能需要输出与备份空间。成功提交或正常回滚会清理工作目录，发布失败时可能保留恢复数据。
@@ -1019,7 +1061,6 @@ Writer，也不要让提交、关闭或回滚与工作线程重叠。失败时�
 | `ResourceWriter`              | 关闭条目输出流，成功后 `finish()`，最终关闭 Writer |
 | `ResourceReader`              | 同时管理输入流与 Reader 的关闭                     |
 | 外部 InputStream/OutputStream | 示例中由调用方创建的外部流仍由调用方管理           |
-| `ZipFileOperator`             | 关闭会关闭其持有的归档输入流                       |
 
 `writer.abort()` 标记条目取消，不等于已经把写会话恢复成可提交状态。取消整个业务操作时使用
 `ArchiveFile.rollback()`。`close()` 也不等于
@@ -1031,7 +1072,7 @@ Writer，也不要让提交、关闭或回滚与工作线程重叠。失败时�
 
 | 类型                                              | 用途                                                    |
 |---------------------------------------------------|---------------------------------------------------------|
-| `ZipFileOperator`                                 | 读取 EOCD、ZIP64 EOCD/Locator、中央目录和 Local Header  |
+| `TarArchiveInputStream` / `TarArchiveOutputStream` | 跨分卷及压缩边界读取连续的 TAR 字节流，或暂存并显式发布 TAR 输出 |
 | `ZipArchiveInputStream`                           | 可定位、可跨卷的归档字节输入；不是自动逐条解压的 ZIP 流 |
 | `ZipArchiveOutputStream`                          | 卷切换、头完整性边界、目录统计、最终卷发布映射          |
 | `LocalFileHeader` / `GeneralFileHeader`           | 本地头与中央目录文件头模型及序列化                      |
@@ -1045,8 +1086,15 @@ Writer，也不要让提交、关闭或回滚与工作线程重叠。失败时�
 | `StrongInputStream` / `StrongOutputStream`        | PKWARE 强加密数据流                                     |
 | `DeflateInputStream` / `DeflateOutputStream` | 原始 DEFLATE/Deflate64 编解码，不包含 ZIP、zlib 或 GZIP 格式封装 |
 | `BZip2InputStream` / `BZip2OutputStream` | 完整 BZh 数据流，可独立于 ZIP 使用 |
+| `LZMAInputStream` / `LZMAOutputStream` | 默认采用 ZIP 方法 14 的 LZMA1 封装；`raw(...)` 和 `alone(...)` 工厂方法分别支持原始 LZMA1 与 LZMA-Alone（`.lzma`）数据流 |
+| `LZMA2InputStream` / `LZMA2OutputStream` | 原始 LZMA2 数据流，不包含 XZ、ZIP 或 7z 容器封装 |
+| `XZInputStream` / `XZOutputStream` | 使用 LZMA2 过滤器的完整 XZ 数据流，可独立于 ZIP 使用 |
 
-独立 BZip2 解码器默认只读取一个成员，可通过双参数构造方法启用串接成员。解码支持旧版随机化块，编码器输出非随机化块。完整验证 BZip2 块/成员 CRC 需要读取至 EOF；关闭独立解码器不会主动读取剩余数据。ZIP 条目和中央目录采用单成员解码；受保护中央目录读取器还会拒绝尾随数据。两种编码输出流的 `finish()` 都会完成压缩而保留底层流，`close()` 还会关闭底层流。`DeflateOutputStream.release()` 只释放编码资源，不会完成输出。独立使用编解码流时，调用方需自行限制输出大小和压缩比。
+独立 BZip2 解码器默认只读取一个成员，可通过双参数构造方法启用拼接成员。解码支持旧版随机化块，编码器输出非随机化块。完整验证 BZip2 块/成员 CRC 需要读取至 EOF；关闭独立解码器不会主动读取剩余数据。ZIP 条目和中央目录采用单成员解码；受保护中央目录读取器还会拒绝尾随数据。
+
+独立 XZ 解码器默认读取拼接 Stream；向双参数构造方法传入 `false` 可在一个 Stream 结束后停止，ZIP 条目和中央目录读取采用此模式。需要读取至 EOF 才能完整验证 XZ 数据校验、Index 和 Footer。默认允许的声明字典大小上限为 64 MiB，此限制不限制解压后的输出大小。XZ 编码器当前对非空输入写入一个 LZMA2 Block，固定使用 64 KiB 字典；空输入产生不含 Block 的 Stream。独立编码器可通过 `XZCheck` 选择校验类型，默认采用 CRC64。
+
+Deflate、BZip2、LZMA1、LZMA2 和 XZ 编码输出流的 `finish()` 都会完成压缩而保留底层流，`close()` 还会关闭底层流。`DeflateOutputStream.release()` 只释放编码资源，不会完成输出。独立使用编解码流时，调用方需自行限制输出大小和压缩比。
 
 自定义 `DataFile` 时，除了普通读写，还需要正确实现 `seek()`、
 `getFilePointer()`、`length()`、`newFile()` 和 `splitFiles()`
@@ -1072,7 +1120,7 @@ Record 与 Digital Signature 数据。
 
 - 旧的 `ZipFile.openZipFile(...)` 与新的
   `ArchiveFile.zipFile(...)` 是不同入口。
-- 上述压缩支持适用于 `org.nervousync.archive`；保留的旧 ZIP 调用链没有因本次重构而获得 Deflate64/BZip2 支持。
+- 上述压缩支持适用于 `org.nervousync.archive`；保留的旧 ZIP 调用链没有因本次重构而获得 Deflate64、BZip2、LZMA 或 XZ 支持。
 - 新文档示例使用的是
   `org.nervousync.archive.zip.ZipOptions`。
 - 旧包中的头模型和选项不能直接传入新接口。
@@ -1101,22 +1149,27 @@ mvn -pl archive -am -Dtest=ZipFileTest -Dsurefire.failIfNoSpecifiedTests=false t
 mvn -pl archive -am -DrunLargeZipTest=true test
 ```
 
-压缩相关测试包括 `DeflateStreamTest`、`Deflate64ZipTest`、`Deflate64CentralDirectoryTest`、`BZip2StreamTest`、`ZipBZip2IntegrationTest`、`ZipBZip2FailureTest` 和 `ZipBZip2CentralDirectoryTest`，覆盖独立解码器/样本互操作、压缩等级、非法及截断数据、加密、分卷、编辑、合并和受保护中央目录。样本来源见 [`src/test/resources/deflate/README.md`](src/test/resources/deflate/README.md) 与 [`src/test/resources/bzip2/README.md`](src/test/resources/bzip2/README.md)。
+压缩相关测试包括 `DeflateStreamTest`、`Deflate64ZipTest`、`Deflate64CentralDirectoryTest`、`BZip2StreamTest`、`ZipBZip2IntegrationTest`、`ZipBZip2FailureTest` 和 `ZipBZip2CentralDirectoryTest`。LZMA/LZMA2/XZ 测试包括 `LZMAStreamTest`, `LZMACodecTest`, `LZMAZipTest`, `LZMACentralDirectoryTest`, `LZMA2StreamTest`, `LZMA2CodecTest`, `XZStreamTest`, `XZCodecTest`, `XZZipTest`, `XZCentralDirectoryTest`。这些测试覆盖独立解码器/样本互操作、压缩等级、非法及截断数据、加密、分卷、编辑、合并和受保护中央目录。样本来源见 [`src/test/resources/deflate/README.md`](src/test/resources/deflate/README.md), [`src/test/resources/bzip2/README.md`](src/test/resources/bzip2/README.md), [`src/test/resources/lzma/README.md`](src/test/resources/lzma/README.md), [`src/test/resources/lzma2/README.md`](src/test/resources/lzma2/README.md), [`src/test/resources/xz/README.md`](src/test/resources/xz/README.md)。
 
 在仓库根目录执行压缩相关测试：
 
 ```shell
 mvn -pl archive -am "-Dtest=DeflateStreamTest,Deflate64ZipTest,Deflate64CentralDirectoryTest,BZip2StreamTest,ZipBZip2IntegrationTest,ZipBZip2FailureTest,ZipBZip2CentralDirectoryTest" -Dsurefire.failIfNoSpecifiedTests=false test
+mvn -pl archive -am "-Dtest=LZMAStreamTest,LZMACodecTest,LZMAZipTest,LZMACentralDirectoryTest,LZMA2StreamTest,LZMA2CodecTest,XZStreamTest,XZCodecTest,XZZipTest,XZCentralDirectoryTest" -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
-测试代码位于 `src/test/java/org/nervousync/test/archive`
-，覆盖普通读写、ZIP64、分卷、修改、合并、路径与链接、文件属性、密码/证书凭据矩阵、AES/强加密及中央目录保护。部分链接用例可能因本机文件系统或权限不足而中止，应结合
-CI 的实际执行结果判断覆盖情况。
+ZIP 和 TAR 测试分别位于 `src/test/java/org/nervousync/archive/zip` 和 `src/test/java/org/nervousync/archive/tar`。ZIP 测试涵盖常规读写、ZIP64、分卷、编辑、合并、路径与链接、文件属性、密码与证书凭据组合、AES、强加密和中央目录保护。部分链接测试可能因文件系统或权限限制而中止，请结合实际 CI 结果判断。
+
+在仓库根目录运行以下 TAR 回归测试，可验证压缩格式、卷边界、回滚与发布：
+
+```shell
+mvn -pl archive -am "-Dtest=Tar*Test,UstarHeaderWriterTest" -Dsurefire.failIfNoSpecifiedTests=false test
+```
 
 当前使用时还需了解：
 
-1. 当前可用容器主要为 ZIP；TAR 适配器未完成，未提供 7z 容器实现。
-2. ZIP 条目和受保护中央目录支持 STORE/DEFLATE/DEFLATE64/BZIP2；LZMA1/LZMA2、XZ、Zstandard 尚未实现，Deflate64 写入当前采用未压缩块或固定 Huffman 块。
+1. ZIP 支持编辑已有归档及合并分卷。TAR 支持 READ 和 CREATE 模式。对 TAR 调用删除操作不会产生效果，对已有归档的待写更改也无法提交。模块未提供 7z 归档工厂。
+2. ZIP 条目和受保护中央目录支持 STORE/DEFLATE/DEFLATE64/BZIP2/LZMA/XZ；`LZMA1` 对应方法 14，`LZMA2` 对应使用 XZ 封装的方法 95。XZ 每个 Block 仅支持单个 LZMA2 过滤器；BCJ、Delta、过滤器链及 Zstandard 尚未实现。Deflate64 写入当前采用未压缩块或固定 Huffman 块。
 3. `WritableOptions`、部分旧式目录选择字段和 `StreamOwner`
    已存在，但尚未完整接入新 `ArchiveFile` 工作流。
    `streamOwner(CALLER)` 不能作为传入 `DataFile` 一定不被关闭的保证。
@@ -1124,9 +1177,8 @@ CI 的实际执行结果判断覆盖情况。
    `fileNameInZip` 等字段没有在新写入路径中形成统一目录选择流程；新接口通过
    `addDirectory` 参数或 `openWriter`
    的包内路径控制名称，隐藏文件筛选由调用方明确组织。
-5. 创建硬链接、完整
-   ACL/所有者/任意扩展属性恢复、自动证书吊销检查和证书信任链策略不属于当前高层实现。
-6. 会话发布包含临时输出和备份机制，但不提供断电级或跨多个分卷的原子事务保证。
+5. 高层接口未提供 ZIP 原生硬链接条目写入、完整的 ACL、所有权与任意扩展属性恢复、自动证书吊销检查或证书信任链策略。
+6. ZIP 的多个分卷文件分别发布。TAR 通过原子移动整个目录来发布新分卷集，要求文件系统支持此操作。两种发布方式都不保证断电后的持久性。
 7. `BOTH` 的证书优先和密码回退有前述条件；应用若需要其他凭据选择策略，应显式组织
    Provider 和重试流程。
 8. 自身往返测试不能替代第三方互操作样本。启用证书、强加密、受保护中央目录等功能前，应验证目标消费工具支持对应

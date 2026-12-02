@@ -48,6 +48,12 @@ public final class CompressionDescriptor {
 	public static final CompressionDescriptor TAR_XZ =
 			new CompressionDescriptor(CompressionAlgorithm.LZMA2, CompressionFraming.XZ);
 	/**
+	 * <span class="en-US">Compression descriptor for .tar</span>
+	 * <span class="zh-CN">.tar 压缩描述器</span>
+	 */
+	public static final CompressionDescriptor TAR =
+			new CompressionDescriptor(CompressionAlgorithm.STORE, CompressionFraming.RAW);
+	/**
 	 * <span class="en-US">Compression descriptor for .bz2</span>
 	 * <span class="zh-CN">.bz2 压缩描述器</span>
 	 */

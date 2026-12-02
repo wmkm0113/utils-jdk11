@@ -114,6 +114,6 @@ public final class CUID implements Serializable, Comparable<CUID> {
 
 	@Override
 	public int compareTo(@Nonnull final CUID val) {
-		return this.value.compareTo(val.value);
+		return this.value.compareTo(Objects.requireNonNull(val, "val").value);
 	}
 }

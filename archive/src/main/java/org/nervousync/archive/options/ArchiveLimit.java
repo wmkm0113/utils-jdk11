@@ -126,6 +126,7 @@ public final class ArchiveLimit {
 	 * @return <span class="en-US">Merged archive limit instance object</span>
 	 * <span class="zh-CN">合并后的归档安全限制实例对象</span>
 	 */
+	@Nonnull
 	public ArchiveLimit constrainWith(final ArchiveLimit archiveLimit) {
 		return newBuilder()
 				.maxEntries(Math.min(this.maxEntries, archiveLimit.maxEntries))
@@ -146,6 +147,7 @@ public final class ArchiveLimit {
 	 * @return <span class="en-US">Initialized archive limit builder instance object</span>
 	 * <span class="zh-CN">初始化的构建器实例对象</span>
 	 */
+	@Nonnull
 	public static Builder<?> newBuilder() {
 		return newBuilder(null, DEFAULT_LIMIT);
 	}
@@ -159,6 +161,7 @@ public final class ArchiveLimit {
 	 * @return <span class="en-US">Initialized archive limit builder instance object</span>
 	 * <span class="zh-CN">初始化的构建器实例对象</span>
 	 */
+	@Nonnull
 	public static <P extends ParentBuilder> Builder<P> newBuilder(final P parentBuilder, @Nonnull final ArchiveLimit archiveLimit) {
 		return new Builder<>(parentBuilder, archiveLimit);
 	}

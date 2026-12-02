@@ -34,7 +34,6 @@ import java.io.Serializable;
  * @author Steven Wee	<a href="mailto:wmkm0113@gmail.com">wmkm0113@gmail.com</a>
  * @version $Revision: 1.0.0 $ $Date: Jul 31, 2021 19:06:18 $
  */
-@SuppressWarnings("unused")
 @OutputConfig
 @Signature("signature")
 @XmlType(name = "mail_config", namespace = "https://nervousync.org/schemas/mail")
@@ -462,15 +461,6 @@ public final class MailConfig implements Serializable {
 		 */
 		@XmlElement(name = "last_modified")
 		private long lastModified = Globals.DEFAULT_VALUE_LONG;
-
-		/**
-		 * <h3 class="en-US">Constructor method for ServerConfig</h3>
-		 * <h3 class="zh-CN">ServerConfig构造方法</h3>
-		 */
-		public ServerConfig() {
-			this.hostName = Globals.DEFAULT_VALUE_STRING;
-			this.sendConfig = Boolean.FALSE;
-		}
 
 		/**
 		 * <h3 class="en-US">Constructor method for ServerConfig</h3>

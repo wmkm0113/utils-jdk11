@@ -101,7 +101,7 @@ public final class AesCryptoEngine extends CryptoEngine {
 	public AesCryptoEngine(@Nonnull final CryptoMode mode, @Nonnull final byte[] aesKey, @Nonnull final byte[] macKey) {
 		super(mode);
 		this.counterEncryptor = CryptoUtils.AESEncryptor("ECB", "NoPadding", aesKey, null);
-		this.macBasedPRF = DigestUtils.HmacSHA1(macKey);
+		this.macBasedPRF = DigestUtils.HmacSHA1(Objects.requireNonNull(macKey, "macKey"));
 	}
 
 	@Override

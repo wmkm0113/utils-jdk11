@@ -22,6 +22,7 @@ import org.nervousync.utils.commons.RawUtils;
 import org.nervousync.utils.commons.StringUtils;
 
 import java.io.Serializable;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -31,7 +32,6 @@ import java.util.UUID;
  * @author Steven Wee	<a href="mailto:wmkm0113@gmail.com">wmkm0113@gmail.com</a>
  * @version $Revision: 1.0.0 $ $Date: May 21, 2025 14:27:18 $
  */
-@SuppressWarnings("unused")
 public final class ULID implements Serializable, Comparable<ULID> {
 
 	/**
@@ -102,6 +102,7 @@ public final class ULID implements Serializable, Comparable<ULID> {
 	 * @return <span class="en-US">Parsed ULID instance object</span>
 	 * <span class="zh-CN">生成的ULID实例对象</span>
 	 */
+	@Nonnull
 	public static ULID fromBytes(final byte[] dataBytes) {
 		return new ULID(dataBytes);
 	}
@@ -115,6 +116,7 @@ public final class ULID implements Serializable, Comparable<ULID> {
 	 * @return <span class="en-US">Parsed ULID instance object</span>
 	 * <span class="zh-CN">生成的ULID实例对象</span>
 	 */
+	@Nonnull
 	public static ULID fromString(final String string) {
 		return new ULID(StringUtils.base32Decode(string, ALPHABET));
 	}
@@ -148,6 +150,7 @@ public final class ULID implements Serializable, Comparable<ULID> {
 	 * @return <span class="en-US">Converted ULID instance object</span>
 	 * <span class="zh-CN">转换后的ULID实例对象</span>
 	 */
+	@Nonnull
 	public ULID toRfc4122() {
 		final long mostSigBits = (this.mostSigBits & 0xFFFFFFFFFFFF0FFFL) | 0x0000000000004000L;
 		final long leastSIgBits = (this.leastSigBits & 0x3FFFFFFFFFFFFFFFL) | 0x8000000000000000L;
@@ -161,6 +164,7 @@ public final class ULID implements Serializable, Comparable<ULID> {
 	 * @return <span class="en-US">Converted UUID instance object</span>
 	 * <span class="zh-CN">转换后的UUID实例对象</span>
 	 */
+	@Nonnull
 	public UUID toUUID() {
 		return new UUID(this.mostSigBits, this.leastSigBits);
 	}
@@ -191,6 +195,7 @@ public final class ULID implements Serializable, Comparable<ULID> {
 
 	@Override
 	public int compareTo(@Nonnull final ULID val) {
+		Objects.requireNonNull(val);
 		if (this.mostSigBits < val.mostSigBits) {
 			return -1;
 		}

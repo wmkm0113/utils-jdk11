@@ -21,13 +21,16 @@ import jakarta.annotation.Nonnull;
 import org.nervousync.beans.security.CipherConfig;
 import org.nervousync.beans.security.CipherKey;
 import org.nervousync.beans.security.CipherParameters;
+import org.nervousync.commons.Globals;
 import org.nervousync.enumerations.crypto.CryptoMode;
 import org.nervousync.exceptions.crypto.CryptoException;
 import org.nervousync.security.CryptoAdaptor;
+import org.nervousync.utils.commons.StringUtils;
 
-import java.security.KeyPair;
-import java.security.PrivateKey;
-import java.security.PublicKey;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import java.security.*;
+import java.util.Locale;
 
 /**
  * <h2 class="en-US">Crypto algorithm adaptor interface</h2>
@@ -117,6 +120,7 @@ public interface CryptoProvider {
 	 * @return <span class="en-US">Data operator instance object</span>
 	 * <span class="zh-CN">数据操作器实例对象</span>
 	 */
+	@Nonnull
 	default CryptoAdaptor initCipher(@Nonnull final CipherConfig cipherConfig, @Nonnull final CryptoMode cryptoMode,
 	                                 @Nonnull final CipherKey cipherKey) {
 		return this.initCipher(cipherConfig, cryptoMode, cipherKey, null);
@@ -137,6 +141,7 @@ public interface CryptoProvider {
 	 * @return <span class="en-US">Data operator instance object</span>
 	 * <span class="zh-CN">数据操作器实例对象</span>
 	 */
+	@Nonnull
 	CryptoAdaptor initCipher(@Nonnull final CipherConfig cipherConfig, @Nonnull final CryptoMode cryptoMode,
 	                         @Nonnull final CipherKey cipherKey, final CipherParameters parameters);
 
@@ -181,7 +186,44 @@ public interface CryptoProvider {
 	 * @throws CryptoException <span class="en-US">If algorithm didn't find</span>
 	 *                         <span class="zh-CN">如果算法未找到</span>
 	 */
-	byte[] symmetricKey(final String algorithm, final int keySize, final String randomAlgorithm) throws CryptoException;
+	default byte[] symmetricKey(final String algorithm, final int keySize, final String randomAlgorithm)
+			throws CryptoException {
+		if (StringUtils.isEmpty(algorithm)) {
+			throw new CryptoException(0x00000015000DL, algorithm);
+		}
+
+		try {
+			KeyGenerator keyGenerator = StringUtils.isEmpty(this.providerName())
+					? KeyGenerator.getInstance(algorithm)
+					: KeyGenerator.getInstance(algorithm, this.providerName());
+			switch (algorithm.toUpperCase(Locale.ROOT)) {
+				case "AES":
+				case "RC4":
+					SecureRandom secureRandom =
+							StringUtils.isEmpty(randomAlgorithm)
+									? new SecureRandom()
+									: SecureRandom.getInstance(randomAlgorithm);
+					keyGenerator.init(keySize, secureRandom);
+					break;
+				case "SM4":
+				case "RC2":
+				case "RC5":
+				case "RC6":
+					keyGenerator.init(keySize, new SecureRandom());
+					break;
+				case "DES":
+				case "DESEDE":
+				case "BLOWFISH":
+					break;
+				default:
+					throw new CryptoException(0x00000015000DL, algorithm);
+			}
+			SecretKey secretKey = keyGenerator.generateKey();
+			return secretKey.getEncoded();
+		} catch (NoSuchAlgorithmException | NoSuchProviderException e) {
+			throw new CryptoException(0x000000150009L, e);
+		}
+	}
 
 	/**
 	 * <h3 class="en-US">Generate RSA KeyPair</h3>
@@ -199,4 +241,8 @@ public interface CryptoProvider {
 	 * <span class="zh-CN">生成的密钥对</span>
 	 */
 	KeyPair keyPair(final String algorithm, final int keySize, final String randomAlgorithm, final String stdName);
+
+	default String providerName() {
+		return Globals.DEFAULT_VALUE_STRING;
+	}
 }

@@ -12,6 +12,7 @@ import org.nervousync.utils.commons.DateTimeUtils;
 import org.nervousync.utils.id.IDUtils;
 import org.nervousync.utils.logger.LoggerUtils;
 
+import java.util.Locale;
 import java.util.Optional;
 
 public final class GeneratorTest {
@@ -41,7 +42,7 @@ public final class GeneratorTest {
 	@Order(0)
 	public void nano() {
 		this.logger.info("Nano_Random", IDUtils.nano());
-		IDUtils.nanoConfig("abcdefghijklmnopqrstuvwxyz".toUpperCase(), 16);
+		IDUtils.nanoConfig("abcdefghijklmnopqrstuvwxyz".toUpperCase(Locale.ROOT), 16);
 		this.logger.info("Nano_Reconfigure_Random", IDUtils.nano());
 	}
 

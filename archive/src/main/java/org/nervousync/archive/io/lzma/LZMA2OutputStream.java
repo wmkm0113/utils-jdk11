@@ -16,6 +16,8 @@
  */
 package org.nervousync.archive.io.lzma;
 
+import jakarta.annotation.Nonnull;
+
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Objects;
@@ -38,42 +40,37 @@ import java.util.Objects;
  * @version $Revision: 1.0.0 $ $Date: Oct 26, 2026 09:37:28 $
  */
 public final class LZMA2OutputStream extends OutputStream {
+
 	/**
 	 * <span class="en-US">Owned raw LZMA2 destination.</span>
 	 * <span class="zh-CN">负责关闭的原始 LZMA2 输出目标。</span>
 	 */
 	private final OutputStream output;
-
 	/**
 	 * <span class="en-US">Reused LZMA1 match-search level.</span>
 	 * <span class="zh-CN">复用 LZMA1 的匹配搜索等级。</span>
 	 */
 	private final int level;
-
 	/**
 	 * <span class="en-US">One input chunk, never more than 64 KiB.</span>
 	 * <span class="zh-CN">一个输入块，最多 64 KiB。</span>
 	 */
 	private final byte[] buffer = new byte[65536];
-
 	/**
 	 * <span class="en-US">Pending input bytes.</span>
 	 * <span class="zh-CN">待处理输入字节数。</span>
 	 */
 	private int buffered;
-
 	/**
 	 * <span class="en-US">Successfully emitted end control and flushed.</span>
 	 * <span class="zh-CN">已成功输出结束控制字节并刷新。</span>
 	 */
 	private boolean finished;
-
 	/**
 	 * <span class="en-US">Closure initiated.</span>
 	 * <span class="zh-CN">已开始关闭。</span>
 	 */
 	private boolean closed;
-
 	/**
 	 * <span class="en-US">Sticky first output failure.</span>
 	 * <span class="zh-CN">保存首次输出错误。</span>
@@ -96,7 +93,7 @@ public final class LZMA2OutputStream extends OutputStream {
 	 * @throws NullPointerException     <span class="en-US">The output is null.</span>
 	 *                                  <span class="zh-CN">输出流为 null。</span>
 	 */
-	public LZMA2OutputStream(OutputStream output, int level) {
+	public LZMA2OutputStream(final OutputStream output, final int level) {
 		this.output = Objects.requireNonNull(output, "output");
 		if (level < 0 || level > 9) {
 			throw new IllegalArgumentException("LZMA2 level must be 0..9");
@@ -290,7 +287,7 @@ public final class LZMA2OutputStream extends OutputStream {
 	 *                                   <span class="zh-CN">数组范围非法。</span>
 	 */
 	@Override
-	public void write(byte[] bytes, int offset, int length) throws IOException {
+	public void write(@Nonnull byte[] bytes, int offset, int length) throws IOException {
 		Objects.checkFromIndexSize(offset, length, bytes.length);
 		this.ensureWritable();
 		try {

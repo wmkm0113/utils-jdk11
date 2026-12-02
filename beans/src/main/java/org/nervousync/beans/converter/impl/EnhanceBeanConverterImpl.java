@@ -88,7 +88,7 @@ public final class EnhanceBeanConverterImpl implements BeanConverter {
 	                             final String encoding, final boolean formatted) {
 		signature(object);
 		try {
-			switch (stringType) {
+			switch (Objects.requireNonNull(stringType, "stringType")) {
 				case JSON:
 					return formatted
 							? JSON_MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(object)
@@ -110,12 +110,12 @@ public final class EnhanceBeanConverterImpl implements BeanConverter {
 	}
 
 	@Override
-	public <T> T streamToObject(@Nonnull final InputStream inputStream, final StringType stringType,
+	public <T> T streamToObject(@Nonnull final InputStream inputStream, @Nonnull final StringType stringType,
 	                            final String encoding, final String filter, final Class<T> beanClass,
 	                            final String... schemaPaths) {
 		T readObject;
 		try {
-			switch (stringType) {
+			switch (Objects.requireNonNull(stringType, "stringType")) {
 				case JSON:
 					readObject = JSON_MAPPER.readValue(inputStream, beanClass);
 					break;
@@ -138,10 +138,10 @@ public final class EnhanceBeanConverterImpl implements BeanConverter {
 	}
 
 	@Override
-	public <T> List<T> streamToList(@Nonnull final InputStream inputStream, final StringType stringType,
-	                                final String encoding, final Class<T> beanClass) {
+	public <T> List<T> streamToList(@Nonnull final InputStream inputStream, @Nonnull final StringType stringType,
+	                                final String encoding, @Nonnull final Class<T> beanClass) {
 		try {
-			switch (stringType) {
+			switch (Objects.requireNonNull(stringType, "stringType")) {
 				case JSON:
 					return JSON_MAPPER.readValue(inputStream,
 							JSON_MAPPER.getTypeFactory().constructParametricType(ArrayList.class, beanClass));
@@ -161,10 +161,10 @@ public final class EnhanceBeanConverterImpl implements BeanConverter {
 	}
 
 	@Override
-	public Map<String, Object> streamToMap(@Nonnull final InputStream inputStream, final StringType stringType,
+	public Map<String, Object> streamToMap(@Nonnull final InputStream inputStream, @Nonnull final StringType stringType,
 	                                       final String encoding) {
 		try {
-			switch (stringType) {
+			switch (Objects.requireNonNull(stringType, "stringType")) {
 				case JSON:
 					return JSON_MAPPER.readValue(inputStream, new TypeReference<>() {});
 				case YAML:
@@ -193,7 +193,7 @@ public final class EnhanceBeanConverterImpl implements BeanConverter {
 	 *               <span class="zh-CN">需要生成数字签名的 JavaBean 实例对象</span>
 	 */
 	private static void signature(@Nonnull final Object object) {
-		Signature signature = object.getClass().getAnnotation(Signature.class);
+		Signature signature = Objects.requireNonNull(object, "object").getClass().getAnnotation(Signature.class);
 		if (signature == null || StringUtils.isEmpty(signature.value())) {
 			return;
 		}
@@ -236,7 +236,7 @@ public final class EnhanceBeanConverterImpl implements BeanConverter {
 	 * <span class="zh-CN">忽略的属性名数组</span>
 	 */
 	private static String[] ignoreFields(@Nonnull final Class<?> clazz) {
-		return Optional.ofNullable(clazz.getAnnotation(JsonIgnoreProperties.class))
+		return Optional.ofNullable(Objects.requireNonNull(clazz, "clazz").getAnnotation(JsonIgnoreProperties.class))
 				.map(JsonIgnoreProperties::value)
 				.orElse(new String[0]);
 	}
@@ -251,8 +251,8 @@ public final class EnhanceBeanConverterImpl implements BeanConverter {
 	 * <span class="zh-CN">数据映射表</span>
 	 */
 	private static TreeMap<String, Object> fieldsMap(@Nonnull final Object object) {
+		Signature signature = Objects.requireNonNull(object, "object").getClass().getAnnotation(Signature.class);
 		final TreeMap<String, Object> fieldsMap = new TreeMap<>();
-		Signature signature = object.getClass().getAnnotation(Signature.class);
 		if (signature == null || StringUtils.isEmpty(signature.value())) {
 			return fieldsMap;
 		}

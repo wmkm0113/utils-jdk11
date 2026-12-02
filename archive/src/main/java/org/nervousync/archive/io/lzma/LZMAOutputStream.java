@@ -16,6 +16,8 @@
  */
 package org.nervousync.archive.io.lzma;
 
+import jakarta.annotation.Nonnull;
+
 import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -41,108 +43,92 @@ import java.util.Objects;
  * @version $Revision: 1.0.0 $ $Date: Oct 26, 2026 09:37:28 $
  */
 public final class LZMAOutputStream extends OutputStream {
+
 	/**
 	 * <span class="en-US">Original destination, responsible for container bytes after finish and closed by close.</span>
 	 * <span class="zh-CN">原始目标流；finish 后容器可继续写入，close 会关闭它。</span>
 	 */
 	private final OutputStream parent;
-
 	/**
 	 * <span class="en-US">Buffered range-data destination; avoids per-byte writes to the original stream.</span>
 	 * <span class="zh-CN">区间数据的缓冲输出层，避免逐字节写入原始目标流。</span>
 	 */
 	private final OutputStream output;
-
 	/**
 	 * <span class="en-US">Range encoder for literals, matches and optional EOS.</span>
 	 * <span class="zh-CN">编码字面量、匹配及可选 EOS 的区间编码器。</span>
 	 */
 	private final LZMACodec.Encoder encoder;
-
 	/**
 	 * <span class="en-US">Stream-local models for fixed lc=3, lp=0 and pb=2.</span>
 	 * <span class="zh-CN">固定 lc=3、lp=0、pb=2 的流独立概率模型。</span>
 	 */
 	private final LZMACodec.Models models = new LZMACodec.Models(3);
-
 	/**
 	 * <span class="en-US">Circular history containing previously consumed input bytes.</span>
 	 * <span class="zh-CN">保存已消费输入字节的循环历史字典。</span>
 	 */
 	private final byte[] dictionary;
-
 	/**
 	 * <span class="en-US">Latest absolute input position for each three-byte hash; -1 means no candidate.</span>
 	 * <span class="zh-CN">每个三字节哈希的最近绝对输入位置；-1 表示没有候选。</span>
 	 */
 	private final long[] heads = new long[65536];
-
 	/**
 	 * <span class="en-US">Input staging area: 64 KiB of processing space plus up to 273 lookahead bytes.</span>
 	 * <span class="zh-CN">输入暂存区：64 KiB 处理空间加最多 273 字节前瞻。</span>
 	 */
 	private final byte[] buffer = new byte[65536 + 273];
-
 	/**
 	 * <span class="en-US">Level-specific maximum match length, from 32 through 273.</span>
 	 * <span class="zh-CN">由等级决定的最大匹配长度，范围为 32 至 273。</span>
 	 */
 	private final int maxMatch;
-
 	/**
 	 * <span class="en-US">Emit an EOS match with zero-based distance 0xFFFFFFFF when finishing.</span>
 	 * <span class="zh-CN">结束时是否输出零基距离为 0xFFFFFFFF 的 EOS 匹配。</span>
 	 */
 	private final boolean endMarker;
-
 	/**
 	 * <span class="en-US">Number of unprocessed input bytes at the beginning of buffer.</span>
 	 * <span class="zh-CN">buffer 起始处尚未处理的输入字节数。</span>
 	 */
 	private int buffered;
-
 	/**
 	 * <span class="en-US">Next write index in the circular history dictionary.</span>
 	 * <span class="zh-CN">循环历史字典的下一个写入位置。</span>
 	 */
 	private int position;
-
 	/**
 	 * <span class="en-US">Absolute number of bytes already encoded and entered into history.</span>
 	 * <span class="zh-CN">已经编码并写入历史字典的绝对字节数。</span>
 	 */
 	private long consumed;
-
 	/**
 	 * <span class="en-US">Current 12-state LZMA history state.</span>
 	 * <span class="zh-CN">当前的 LZMA 十二状态历史状态。</span>
 	 */
 	private int state;
-
 	/**
 	 * <span class="en-US">Most recent zero-based distance, used to condition the next matched literal.</span>
 	 * <span class="zh-CN">最近的零基距离，用于下一匹配字面量的上下文。</span>
 	 */
 	private int rep0;
-
 	/**
 	 * <span class="en-US">Most recently consumed input byte as an unsigned value.</span>
 	 * <span class="zh-CN">最近消费的输入字节，按无符号值保存。</span>
 	 */
 	private int previous;
-
 	/**
 	 * <span class="en-US">EOS policy, range termination and buffered flushing completed successfully.</span>
 	 * <span class="zh-CN">EOS 策略、区间结束和缓冲刷新已成功完成。</span>
 	 */
 	private boolean finished;
-
 	/**
 	 * <span class="en-US">Parent closure has been initiated; further operations must fail.</span>
 	 * <span class="zh-CN">已经开始关闭原始流，后续操作失败。</span>
 	 */
 	private boolean closed;
-
 	/**
 	 * <span class="en-US">First output failure; prevents retrying a partially updated coding state.</span>
 	 * <span class="zh-CN">首次输出异常，避免重试已部分更新的编码状态。</span>
@@ -337,7 +323,7 @@ public final class LZMAOutputStream extends OutputStream {
 	 * <span class="zh-CN">数组范围非法。</span>
 	 */
 	@Override
-	public void write(byte[] bytes, int offset, int length) throws IOException {
+	public void write(@Nonnull byte[] bytes, int offset, int length) throws IOException {
 		Objects.checkFromIndexSize(offset, length, bytes.length);
 		this.ensureWritable();
 		try {

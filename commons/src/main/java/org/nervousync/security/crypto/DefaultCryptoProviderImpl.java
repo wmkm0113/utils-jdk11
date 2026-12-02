@@ -23,13 +23,10 @@ import org.nervousync.beans.security.CipherKey;
 import org.nervousync.beans.security.CipherParameters;
 import org.nervousync.commons.Globals;
 import org.nervousync.enumerations.crypto.CryptoMode;
-import org.nervousync.exceptions.crypto.CryptoException;
 import org.nervousync.security.CryptoAdaptor;
 import org.nervousync.utils.commons.StringUtils;
 import org.nervousync.utils.logger.LoggerUtils;
 
-import javax.crypto.KeyGenerator;
-import javax.crypto.SecretKey;
 import java.security.*;
 import java.security.spec.ECGenParameterSpec;
 import java.security.spec.InvalidKeySpecException;
@@ -52,6 +49,7 @@ public final class DefaultCryptoProviderImpl implements CryptoProvider {
 	private final LoggerUtils.Logger logger = LoggerUtils.getLogger(this.getClass());
 
 	@Override
+	@Nonnull
 	public CryptoAdaptor initCipher(@Nonnull final CipherConfig cipherConfig, @Nonnull final CryptoMode cryptoMode,
 	                                @Nonnull final CipherKey cipherKey, final CipherParameters parameters) {
 		return cipherConfig.isAsymmetric()
@@ -60,7 +58,7 @@ public final class DefaultCryptoProviderImpl implements CryptoProvider {
 	}
 
 	@Override
-	public final PublicKey publicKey(final String algorithm, final byte[] keyBytes) {
+	public PublicKey publicKey(final String algorithm, final byte[] keyBytes) {
 		try {
 			return KeyFactory.getInstance(algorithm).generatePublic(new X509EncodedKeySpec(keyBytes));
 		} catch (InvalidKeySpecException | NoSuchAlgorithmException e) {
@@ -72,7 +70,7 @@ public final class DefaultCryptoProviderImpl implements CryptoProvider {
 	}
 
 	@Override
-	public final PrivateKey privateKey(final String algorithm, final byte[] keyBytes) {
+	public PrivateKey privateKey(final String algorithm, final byte[] keyBytes) {
 		if (keyBytes == null || keyBytes.length == 0) {
 			return null;
 		}
@@ -83,44 +81,6 @@ public final class DefaultCryptoProviderImpl implements CryptoProvider {
 				this.logger.debug("Stack_Message_Error", e);
 			}
 			return null;
-		}
-	}
-
-	@Override
-	public final byte[] symmetricKey(final String algorithm, final int keySize, final String randomAlgorithm)
-			throws CryptoException {
-		if (StringUtils.isEmpty(algorithm)) {
-			throw new CryptoException(0x00000015000DL, algorithm);
-		}
-
-		try {
-			KeyGenerator keyGenerator = KeyGenerator.getInstance(algorithm);
-			switch (algorithm.toUpperCase()) {
-				case "AES":
-				case "RC4":
-					SecureRandom secureRandom =
-							StringUtils.isEmpty(randomAlgorithm)
-									? new SecureRandom()
-									: SecureRandom.getInstance(randomAlgorithm);
-					keyGenerator.init(keySize, secureRandom);
-					break;
-				case "SM4":
-				case "RC2":
-				case "RC5":
-				case "RC6":
-					keyGenerator.init(keySize, new SecureRandom());
-					break;
-				case "DES":
-				case "DESEDE":
-				case "BLOWFISH":
-					break;
-				default:
-					throw new CryptoException(0x00000015000DL, algorithm);
-			}
-			SecretKey secretKey = keyGenerator.generateKey();
-			return secretKey.getEncoded();
-		} catch (NoSuchAlgorithmException e) {
-			throw new CryptoException(0x000000150009L, e);
 		}
 	}
 

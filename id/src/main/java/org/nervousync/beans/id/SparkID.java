@@ -20,6 +20,7 @@ package org.nervousync.beans.id;
 import jakarta.annotation.Nonnull;
 
 import java.io.Serializable;
+import java.util.Objects;
 
 /**
  * <h2 class="en-US">Spark ID Sortable Identifier</h2>
@@ -107,6 +108,7 @@ public final class SparkID implements Serializable, Comparable<SparkID> {
 
 	@Override
 	public int compareTo(@Nonnull final SparkID o) {
+		Objects.requireNonNull(o);
 		if (this.timestamp != o.timestamp) {
 			return Long.compare(this.timestamp, o.timestamp);
 		}

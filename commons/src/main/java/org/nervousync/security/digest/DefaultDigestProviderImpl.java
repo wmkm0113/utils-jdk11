@@ -23,6 +23,8 @@ import org.nervousync.beans.security.CipherKey;
 import org.nervousync.security.CryptoAdaptor;
 import org.nervousync.utils.logger.LoggerUtils;
 
+import java.util.Objects;
+
 /**
  * <h2 class="en-US">Default digest provider implement class</h2>
  * <h2 class="zh-CN">默认摘要算法适配器实现类</h2>
@@ -39,8 +41,9 @@ public final class DefaultDigestProviderImpl implements DigestProvider {
 	private final LoggerUtils.Logger logger = LoggerUtils.getLogger(this.getClass());
 
 	@Override
+	@Nonnull
 	public CryptoAdaptor initDigest(@Nonnull final CipherConfig cipherConfig, final CipherKey cipherKey) {
-		DigestAdaptorImpl adaptor = new DigestAdaptorImpl(cipherConfig);
+		DigestAdaptorImpl adaptor = new DigestAdaptorImpl(Objects.requireNonNull(cipherConfig, "cipherConfig"));
 		if (adaptor.isMacMode()) {
 			adaptor.initHmac(cipherConfig.getAlgorithm(), cipherKey.getKeyBytes());
 		}

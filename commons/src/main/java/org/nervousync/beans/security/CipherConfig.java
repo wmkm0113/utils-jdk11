@@ -21,6 +21,7 @@ import org.nervousync.commons.Globals;
 import org.nervousync.utils.commons.StringUtils;
 
 import java.io.Serializable;
+import java.util.Objects;
 
 /**
  * <h2 class="en-US">Cipher configure</h2>
@@ -30,11 +31,13 @@ import java.io.Serializable;
  * @version $Revision: 1.0.0 $ $Date: Jan 13, 2016 15:47:22 $
  */
 public final class CipherConfig implements Serializable {
+
 	/**
 	 * <span class="en-US">Serial version UID</span>
 	 * <span class="zh-CN">序列化UID</span>
 	 */
 	private static final long serialVersionUID = -2132901674474697239L;
+
 	/**
 	 * <span class="en-US">Cipher Algorithm</span>
 	 * <span class="zh-CN">密码算法</span>
@@ -75,9 +78,9 @@ public final class CipherConfig implements Serializable {
 	 *                  <span class="zh-CN">数据填充模式</span>
 	 */
 	public CipherConfig(@Nonnull final String algorithm, @Nonnull final String mode, @Nonnull final String padding) {
-		this.algorithm = algorithm;
-		this.mode = mode;
-		this.padding = padding;
+		this.algorithm = Objects.requireNonNull(algorithm, "algorithm");
+		this.mode = Objects.requireNonNull(mode, "mode");
+		this.padding = Objects.requireNonNull(padding, "padding");
 	}
 
 	/**
@@ -132,7 +135,8 @@ public final class CipherConfig implements Serializable {
 	 * <span class="zh-CN">转换后的字符串</span>
 	 */
 	@Override
-	public @Nonnull String toString() {
+	@Nonnull
+	public String toString() {
 		return StringUtils.isEmpty(this.mode) && StringUtils.isEmpty(this.padding)
 				? this.algorithm
 				: String.join("/", this.algorithm, this.mode, this.padding);

@@ -20,11 +20,10 @@ package org.nervousync.archive.core;
 import org.nervousync.archive.enumerations.OpenMode;
 import org.nervousync.utils.commons.StringUtils;
 
-import java.io.Closeable;
-import java.io.DataInput;
-import java.io.DataOutput;
-import java.io.IOException;
+import java.io.*;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * <h2 class="en-US">Data file interface</h2>
@@ -75,6 +74,18 @@ public interface DataFile extends DataInput, DataOutput, Closeable {
 	 */
 	long getFilePointer() throws IOException;
 
+	/**
+	 * <h3 class="en-US">Open an independent input stream at offset zero. The caller closes the stream.</h3>
+	 * <h3 class="zh-CN">打开起始位置为零的独立输入流，由调用方关闭</h3>
+	 *
+	 * @return <span class="en-US">Independent stream, or null if unavailable</span>
+	 * <span class="zh-CN">独立输入流，不支持时返回 null</span>
+	 * @throws IOException <span class="en-US">If I/O error occurs when read file pointer</span>
+	 *                     <span class="zh-CN">读取当前文件的读取指针时出现I/O错误</span>
+	 */
+	default FileInputStream inputStream() throws IOException {
+		return null;
+	}
 
 	/**
 	 * <h3 class="en-US">Sets the file-pointer offset</h3>
@@ -123,6 +134,28 @@ public interface DataFile extends DataInput, DataOutput, Closeable {
 	 *                     <span class="zh-CN">读取数据出错</span>
 	 */
 	List<String> splitFiles() throws IOException;
+
+	/**
+	 * <h3 class="en-US">Read split archive file list which matched with the given regex</h3>
+	 * <h3 class="zh-CN">读取符合正则表达式的分卷文件列表</h3>
+	 *
+	 * @param regex <span class="en-US">Regex string</span>
+	 *              <span class="zh-CN">正则表达式</span>
+	 * @return <span class="en-US">Split archive file list</span>
+	 * <span class="zh-CN">分卷文件列表</span>
+	 * @throws IOException <span class="en-US">If an error occurs when read data</span>
+	 *                     <span class="zh-CN">读取数据出错</span>
+	 */
+	default List<String> splitFiles(final String regex) throws IOException {
+		Pattern pattern = Pattern.compile(regex);
+		List<String> volumePaths = new ArrayList<>();
+		for (String path : this.splitFiles()) {
+			if (pattern.matcher(StringUtils.getFilename(path)).matches()) {
+				volumePaths.add(path);
+			}
+		}
+		return volumePaths;
+	}
 
 	/**
 	 * <h3 class="en-US">Get current file open mode</h3>

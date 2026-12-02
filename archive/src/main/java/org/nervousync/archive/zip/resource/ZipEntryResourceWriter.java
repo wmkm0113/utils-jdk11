@@ -21,6 +21,9 @@ import jakarta.annotation.Nonnull;
 import org.nervousync.archive.ArchiveEntry;
 import org.nervousync.archive.core.ResourceWriter;
 import org.nervousync.archive.enumerations.*;
+import org.nervousync.archive.enumerations.zip.AesVendor;
+import org.nervousync.archive.enumerations.zip.PasswordPurpose;
+import org.nervousync.archive.enumerations.zip.StrongAccessMode;
 import org.nervousync.archive.exceptions.ArchiveException;
 import org.nervousync.archive.io.bzip2.BZip2OutputStream;
 import org.nervousync.archive.io.deflate.DeflateOutputStream;
@@ -33,7 +36,7 @@ import org.nervousync.archive.security.password.PasswordRequest;
 import org.nervousync.archive.zip.ZipAdaptor;
 import org.nervousync.archive.zip.ZipOptions;
 import org.nervousync.archive.zip.crypto.ZipCrypto;
-import org.nervousync.archive.io.zip.ZipEntryOutputStream;
+import org.nervousync.archive.zip.io.ZipEntryOutputStream;
 import org.nervousync.archive.zip.crypto.aes.AesOutputStream;
 import org.nervousync.archive.zip.crypto.standard.StandardOutputStream;
 import org.nervousync.archive.zip.crypto.strong.StrongOutputStream;
@@ -103,9 +106,25 @@ public final class ZipEntryResourceWriter implements ResourceWriter {
 	 * <span class="zh-CN">Zip 条目输出流</span>
 	 */
 	private ZipEntryOutputStream outputStream = null;
-	private int dosTime;
+	/**
+	 * <span class="en-US">Last modified timestamp</span>
+	 * <span class="zh-CN">最后修改时间戳</span>
+	 */
+	private int lastModified;
+	/**
+	 * <span class="en-US">Archive entry information</span>
+	 * <span class="zh-CN">条目信息</span>
+	 */
 	private ArchiveEntry sourceEntry = null;
+	/**
+	 * <span class="en-US">Local file header information</span>
+	 * <span class="zh-CN">本地文件头信息</span>
+	 */
 	private LocalFileHeader completedHeader = null;
+	/**
+	 * <span class="en-US">Strong encryption information</span>
+	 * <span class="zh-CN">强加密信息</span>
+	 */
 	private StrongEncryptionInfo strongEncryptionInfo = null;
 	/**
 	 * <span class="en-US">Abort flag</span>
@@ -202,7 +221,7 @@ public final class ZipEntryResourceWriter implements ResourceWriter {
 		if (this.outputStream != null) {
 			return this.outputStream;
 		}
-		this.dosTime = (int) lastModified;
+		this.lastModified = (int) lastModified;
 		OutputStream outputStream = Files.newOutputStream(this.temporaryFile);
 		try {
 			int encryptionMethod =
@@ -453,8 +472,8 @@ public final class ZipEntryResourceWriter implements ResourceWriter {
 		header.setExtractNeeded(version);
 		header.setGeneralPurpose(flags);
 		header.setCompressionMethod(method);
-		header.setLastModifiedTime(this.dosTime & 0xFFFF);
-		header.setLastModifiedDate((this.dosTime >>> 16) & 0xFFFF);
+		header.setLastModifiedTime(this.lastModified & 0xFFFF);
+		header.setLastModifiedDate((this.lastModified >>> 16) & 0xFFFF);
 
 		header.setEntryPath(this.entryPath);
 		header.setFilePath(this.temporaryFile.toString());
@@ -480,10 +499,9 @@ public final class ZipEntryResourceWriter implements ResourceWriter {
 
 		header.setExtraFieldLength(extraLength);
 
-		int dosAttributes =
-				this.sourceEntry == null || this.sourceEntry.getDosAttributes() < 0
-						? 0
-						: this.sourceEntry.getDosAttributes();
+		int dosAttributes = ((this.sourceEntry == null) || (this.sourceEntry.getDosAttributes() < 0))
+				? 0
+				: this.sourceEntry.getDosAttributes();
 		dosAttributes = (dosAttributes & ~0x10) | (this.isDirectoryEntry() ? 0x10 : 0);
 
 		int unixMode = this.sourceEntry == null ? -1 : this.sourceEntry.getUnixMode();

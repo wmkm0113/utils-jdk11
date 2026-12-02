@@ -28,8 +28,6 @@ import org.nervousync.security.CryptoAdaptor;
 import org.nervousync.utils.commons.StringUtils;
 import org.nervousync.utils.logger.LoggerUtils;
 
-import javax.crypto.KeyGenerator;
-import javax.crypto.SecretKey;
 import java.security.*;
 import java.security.spec.ECGenParameterSpec;
 import java.security.spec.InvalidKeySpecException;
@@ -56,6 +54,7 @@ public final class BouncyCastleCryptoProviderImpl implements CryptoProvider {
 	}
 
 	@Override
+	@Nonnull
 	public CryptoAdaptor initCipher(@Nonnull final CipherConfig cipherConfig, @Nonnull final CryptoMode cryptoMode,
 	                                @Nonnull final CipherKey cipherKey, final CipherParameters parameters) {
 		return cipherConfig.isAsymmetric()
@@ -87,44 +86,6 @@ public final class BouncyCastleCryptoProviderImpl implements CryptoProvider {
 				this.logger.debug("Stack_Message_Error", e);
 			}
 			return null;
-		}
-	}
-
-	@Override
-	public byte[] symmetricKey(final String algorithm, final int keySize, final String randomAlgorithm)
-			throws CryptoException {
-		if (StringUtils.isEmpty(algorithm)) {
-			throw new CryptoException(0x00000015000DL, algorithm);
-		}
-
-		try {
-			KeyGenerator keyGenerator = KeyGenerator.getInstance(algorithm, "BC");
-			switch (algorithm.toUpperCase()) {
-				case "AES":
-				case "RC4":
-					SecureRandom secureRandom =
-							StringUtils.isEmpty(randomAlgorithm)
-									? new SecureRandom()
-									: SecureRandom.getInstance(randomAlgorithm);
-					keyGenerator.init(keySize, secureRandom);
-					break;
-				case "SM4":
-				case "RC2":
-				case "RC5":
-				case "RC6":
-					keyGenerator.init(keySize, new SecureRandom());
-					break;
-				case "DES":
-				case "DESEDE":
-				case "BLOWFISH":
-					break;
-				default:
-					throw new CryptoException(0x00000015000DL, algorithm);
-			}
-			SecretKey secretKey = keyGenerator.generateKey();
-			return secretKey.getEncoded();
-		} catch (NoSuchAlgorithmException | NoSuchProviderException e) {
-			throw new CryptoException(0x000000150009L, e);
 		}
 	}
 
@@ -164,6 +125,11 @@ public final class BouncyCastleCryptoProviderImpl implements CryptoProvider {
 		return keyPair;
 	}
 
+	@Override
+	public String providerName() {
+		return "BC";
+	}
+
 	/**
 	 * <h2 class="en-US">Abstract asymmetric crypto adapter class</h2>
 	 * <h2 class="zh-CN">非对称加密解密适配器的抽象类</h2>
@@ -187,8 +153,8 @@ public final class BouncyCastleCryptoProviderImpl implements CryptoProvider {
 		 * @throws CryptoException <span class="en-US">If an error occurs when initialize cipher</span>
 		 *                         <span class="zh-CN">当初始化加密解密实例对象时出现异常</span>
 		 */
-		AsymmetricCryptoAdaptorImpl(final CipherConfig cipherConfig, final CryptoMode cryptoMode,
-		                            final CipherKey cipherKey) throws CryptoException {
+		AsymmetricCryptoAdaptorImpl(@Nonnull final CipherConfig cipherConfig, @Nonnull final CryptoMode cryptoMode,
+		                            @Nonnull final CipherKey cipherKey) throws CryptoException {
 			super("BC", cipherConfig, cryptoMode, cipherKey);
 		}
 	}
@@ -216,8 +182,9 @@ public final class BouncyCastleCryptoProviderImpl implements CryptoProvider {
 		 * @throws CryptoException <span class="en-US">If an error occurs when initialize cipher</span>
 		 *                         <span class="zh-CN">当初始化加密解密实例对象时出现异常</span>
 		 */
-		SymmetricCryptoAdaptorImpl(final CipherConfig cipherConfig, final CryptoMode cryptoMode,
-		                           final CipherKey cipherKey, final CipherParameters parameters) throws CryptoException {
+		SymmetricCryptoAdaptorImpl(@Nonnull final CipherConfig cipherConfig, @Nonnull final CryptoMode cryptoMode,
+		                           @Nonnull final CipherKey cipherKey, final CipherParameters parameters)
+				throws CryptoException {
 			super("BC", cipherConfig, cryptoMode, cipherKey, parameters);
 		}
 	}
