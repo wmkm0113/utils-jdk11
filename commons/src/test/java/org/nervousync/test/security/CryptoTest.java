@@ -10,6 +10,7 @@ import org.nervousync.exceptions.crypto.CryptoException;
 import org.nervousync.security.CryptoAdaptor;
 import org.nervousync.test.BaseTest;
 import org.nervousync.utils.commons.StringUtils;
+import org.nervousync.utils.commons.SystemUtils;
 import org.nervousync.utils.security.CryptoUtils;
 
 import java.math.BigInteger;
@@ -65,6 +66,11 @@ public final class CryptoTest extends BaseTest {
         switch (padding) {
             case "NoPadding":
                 return "ECB".equalsIgnoreCase(mode) || "CBC".equalsIgnoreCase(mode);
+            case "PKCS5Padding":
+                if (SystemUtils.MAJOR_VERSION >= 17) {
+                    return "CTR".equalsIgnoreCase(mode) || "CTS".equalsIgnoreCase(mode);
+                }
+                return false;
             case "ISO10126Padding":
                 return "CTR".equalsIgnoreCase(mode) || "CTS".equalsIgnoreCase(mode);
 	        default:
