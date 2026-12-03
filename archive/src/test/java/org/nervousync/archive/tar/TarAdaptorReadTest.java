@@ -46,6 +46,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -60,15 +61,11 @@ import java.util.Base64;
 import java.util.Random;
 import java.util.zip.GZIPInputStream;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class TarAdaptorReadTest {
-	@TempDir Path directory;
+	@TempDir
+	Path directory;
 
 	@ParameterizedTest
 	@EnumSource(value = CompressionFraming.class, names = {"RAW", "GZIP", "BZIP2_STREAM", "XZ"})
@@ -288,11 +285,20 @@ class TarAdaptorReadTest {
 		}
 		byte[] bytes = Files.readAllBytes(archive);
 		switch (damage) {
-			case "checksum": bytes[100] ^= 1; break;
-			case "shortHeader": bytes = Arrays.copyOf(bytes, 511); break;
-			case "shortPayload": bytes = Arrays.copyOf(bytes, 514); break;
-			case "shortPadding": bytes = Arrays.copyOf(bytes, 1023); break;
-			default: throw new AssertionError(damage);
+			case "checksum":
+				bytes[100] ^= 1;
+				break;
+			case "shortHeader":
+				bytes = Arrays.copyOf(bytes, 511);
+				break;
+			case "shortPayload":
+				bytes = Arrays.copyOf(bytes, 514);
+				break;
+			case "shortPadding":
+				bytes = Arrays.copyOf(bytes, 1023);
+				break;
+			default:
+				throw new AssertionError(damage);
 		}
 		Files.write(archive, bytes);
 		try (LocalDataFile source = new LocalDataFile(archive.toString(), "r")) {
@@ -886,7 +892,7 @@ class TarAdaptorReadTest {
 		Path root = directory.resolve("out");
 		try (var source = new LocalDataFile(archive.toString(), "r"); var adaptor = new TarAdaptor(source,
 				ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), framing)) {
-			adaptor.extract(root, ExtractOptions.newBuilder().allowSymbolicLinks(true).build());
+			adaptor.extract(root, ExtractOptions.newBuilder().allowSymbolicLinks(true).preserveLastModified(false).build());
 		}
 		assertEquals(Path.of("../payload/file"), Files.readSymbolicLink(root.resolve("nested/alias")));
 		assertEquals(Path.of("payload"), Files.readSymbolicLink(root.resolve("folder")));
@@ -914,7 +920,7 @@ class TarAdaptorReadTest {
 		}
 		try (var source = new LocalDataFile(archive.toString(), "r"); var adaptor = new TarAdaptor(source,
 				ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
-			adaptor.extract(root, ExtractOptions.newBuilder().allowSymbolicLinks(true).overrideMode(mode).build());
+			adaptor.extract(root, ExtractOptions.newBuilder().allowSymbolicLinks(true).preserveLastModified(false).overrideMode(mode).build());
 		}
 		for (String name : new String[]{"older", "newer"}) {
 			boolean replaced = mode == OverrideMode.ALWAYS || (mode == OverrideMode.NEWER && name.equals("older"));
@@ -979,17 +985,38 @@ class TarAdaptorReadTest {
 			var before = Files.readAttributes(target, BasicFileAttributes.class);
 			try (var source = new LocalDataFile(archive.toString(), "r"); var adaptor = new TarAdaptor(source,
 					ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
-				adaptor.extract(root, ExtractOptions.newBuilder().overrideMode(mode).allowSymbolicLinks(true)
-						.preserveLastModified(preserve).preservePermissions(true).build());
+				var options = ExtractOptions.newBuilder().overrideMode(mode).allowSymbolicLinks(true)
+						.preserveLastModified(preserve).preservePermissions(true).build();
+				if (preserve) {
+					Path probe = Files.createSymbolicLink(root.resolve("probe"), target.getFileName());
+					var view = Files.getFileAttributeView(probe, BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+					try {
+						view.setTimes(modified, accessed, created);
+					} catch (FileSystemException unsupported) {
+						var failure = assertThrows(FileSystemException.class, () -> adaptor.extract(root, options));
+						assertEquals(unsupported.getReason(), failure.getReason());
+						if (mode == OverrideMode.NEVER) {
+							assertTrue(Files.notExists(alias, LinkOption.NOFOLLOW_LINKS));
+						} else {
+							assertTrue(Files.isRegularFile(alias, LinkOption.NOFOLLOW_LINKS));
+							assertEquals(FileTime.from(Instant.ofEpochSecond(1_000_000_000L)),
+									Files.getLastModifiedTime(alias));
+						}
+						try (var leftovers = Files.newDirectoryStream(root, ".nervousync-tar-*")) {
+							assertFalse(leftovers.iterator().hasNext());
+						}
+						assertTargetTimes(target, before, accessed);
+						continue;
+					}
+				}
+				adaptor.extract(root, options);
 			}
 			var attrs = Files.readAttributes(alias, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
 			assertTrue(attrs.isSymbolicLink());
 			if (preserve) {
 				assertEquals(modified, attrs.lastModifiedTime());
 				assertEquals(accessed, attrs.lastAccessTime());
-				Path probe = Files.createSymbolicLink(root.resolve("probe"), target.getFileName());
-				Files.getFileAttributeView(probe, BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
-						.setTimes(null, null, created);
+				Path probe = root.resolve("probe");
 				if (created.equals(Files.readAttributes(probe, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).creationTime())) {
 					assertEquals(created, attrs.creationTime());
 				}
@@ -998,11 +1025,16 @@ class TarAdaptorReadTest {
 				assertNotEquals(accessed, attrs.lastAccessTime());
 				assertNotEquals(created, attrs.creationTime());
 			}
-			var after = Files.readAttributes(target, BasicFileAttributes.class);
-			assertEquals(before.lastModifiedTime(), after.lastModifiedTime());
-			assertEquals(before.creationTime(), after.creationTime());
-			assertNotEquals(accessed, after.lastAccessTime());
+			assertTargetTimes(target, before, accessed);
 		}
+	}
+
+	private static void assertTargetTimes(final Path target, final BasicFileAttributes before, FileTime linkAccessTime)
+			throws IOException {
+		var after = Files.readAttributes(target, BasicFileAttributes.class);
+		assertEquals(before.lastModifiedTime(), after.lastModifiedTime());
+		assertEquals(before.creationTime(), after.creationTime());
+		assertNotEquals(linkAccessTime, after.lastAccessTime());
 	}
 
 	private void requireSymbolicLinks() throws IOException {
@@ -1059,11 +1091,16 @@ class TarAdaptorReadTest {
 	private static OutputStream encode(OutputStream raw, CompressionFraming framing) throws IOException {
 		CompressorStreamFactory factory = new CompressorStreamFactory();
 		switch (framing) {
-			case RAW: return raw;
-			case GZIP: return factory.createCompressorOutputStream(CompressorStreamFactory.GZIP, raw);
-			case BZIP2_STREAM: return factory.createCompressorOutputStream(CompressorStreamFactory.BZIP2, raw);
-			case XZ: return factory.createCompressorOutputStream(CompressorStreamFactory.XZ, raw);
-			default: throw new AssertionError(framing);
+			case RAW:
+				return raw;
+			case GZIP:
+				return factory.createCompressorOutputStream(CompressorStreamFactory.GZIP, raw);
+			case BZIP2_STREAM:
+				return factory.createCompressorOutputStream(CompressorStreamFactory.BZIP2, raw);
+			case XZ:
+				return factory.createCompressorOutputStream(CompressorStreamFactory.XZ, raw);
+			default:
+				throw new AssertionError(framing);
 		}
 	}
 }

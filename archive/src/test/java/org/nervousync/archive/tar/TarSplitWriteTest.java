@@ -124,7 +124,7 @@ class TarSplitWriteTest {
 		}
 		Path out = directory.resolve("out");
 		try (var archive = open(target.resolve(options.volumeName(1)), "r", options, CompressionFraming.RAW)) {
-			archive.extract(out, ExtractOptions.newBuilder().allowHardLinks(true).allowSymbolicLinks(true).build());
+			archive.extract(out, ExtractOptions.newBuilder().allowHardLinks(true).allowSymbolicLinks(true).preserveLastModified(false).build());
 		}
 		assertTrue(Files.isSameFile(out.resolve("tree/data"), out.resolve("tree/alias")));
 		assertEquals(symbolic, Files.isSymbolicLink(out.resolve("tree/alias")));

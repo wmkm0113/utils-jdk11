@@ -128,7 +128,7 @@ public final class ZipArchiveOutputStream extends OutputStream {
 	 *                      <span class="zh-CN">Zip 选项</span>
 	 */
 	public ZipArchiveOutputStream(@Nonnull final Path tempDirectory, final DataFile dataFile,
-	                              final ZipOptions zipOptions) throws IOException {
+	                              @Nonnull final ZipOptions zipOptions) throws IOException {
 		if (zipOptions.isSplitArchive() && zipOptions.getSplitType() == ZipOptions.SplitType.DETECT) {
 			throw new ArchiveException(0x0000001A0041L);
 		}
