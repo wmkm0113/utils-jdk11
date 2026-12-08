@@ -110,12 +110,36 @@ public final class HeaderOperator {
 		return headerBytes.size();
 	}
 
+	/**
+	 * <h3 class="en-US">Write a two-byte ZIP integer</h3>
+	 *
+	 * <h3 class="zh-CN">写出双字节 ZIP 整数</h3>
+	 *
+	 * @param value <span class="en-US">Value</span>
+	 *              <span class="zh-CN">待处理值</span>
+	 * @param outputStream <span class="en-US">Output stream</span>
+	 *                     <span class="zh-CN">输出数据流</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	public static void writeShort(final short value, @Nonnull final ByteArrayOutputStream outputStream)
 			throws ZipException {
 		outputStream.write(value & 0xFF);
 		outputStream.write((value >>> 8) & 0xFF);
 	}
 
+	/**
+	 * <h3 class="en-US">Write a four-byte ZIP integer</h3>
+	 *
+	 * <h3 class="zh-CN">写出四字节 ZIP 整数</h3>
+	 *
+	 * @param value <span class="en-US">Value</span>
+	 *              <span class="zh-CN">待处理值</span>
+	 * @param outputStream <span class="en-US">Output stream</span>
+	 *                     <span class="zh-CN">输出数据流</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	public static void writeInt(final int value, @Nonnull final ByteArrayOutputStream outputStream)
 			throws ZipException {
 		outputStream.write(value & 0xFF);
@@ -124,6 +148,18 @@ public final class HeaderOperator {
 		outputStream.write((value >>> 24) & 0xFF);
 	}
 
+	/**
+	 * <h3 class="en-US">Write an eight-byte ZIP integer</h3>
+	 *
+	 * <h3 class="zh-CN">写出八字节 ZIP 整数</h3>
+	 *
+	 * @param value <span class="en-US">Value</span>
+	 *              <span class="zh-CN">待处理值</span>
+	 * @param outputStream <span class="en-US">Output stream</span>
+	 *                     <span class="zh-CN">输出数据流</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	public static void writeLong(final long value, @Nonnull final ByteArrayOutputStream outputStream)
 			throws ZipException {
 		outputStream.write((int) value & 0xFF);
@@ -136,11 +172,35 @@ public final class HeaderOperator {
 		outputStream.write((int) (value >>> 56) & 0xFF);
 	}
 
+	/**
+	 * <h3 class="en-US">Write the supplied bytes to the ZIP output</h3>
+	 *
+	 * <h3 class="zh-CN">将给定字节写入 ZIP 输出流</h3>
+	 *
+	 * @param dataBytes <span class="en-US">Data bytes</span>
+	 *                  <span class="zh-CN">输入字节数组</span>
+	 * @param outputStream <span class="en-US">Output stream</span>
+	 *                     <span class="zh-CN">输出数据流</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	public static void writeBytes(@Nonnull final byte[] dataBytes, @Nonnull final ByteArrayOutputStream outputStream)
 			throws ZipException {
 		outputStream.write(dataBytes, 0, dataBytes.length);
 	}
 
+	/**
+	 * <h3 class="en-US">Write the encoded ZIP entry path</h3>
+	 *
+	 * <h3 class="zh-CN">写出编码后的 ZIP 条目路径</h3>
+	 *
+	 * @param entryPath <span class="en-US">Entry path</span>
+	 *                  <span class="zh-CN">归档内的条目路径</span>
+	 * @param outputStream <span class="en-US">Output stream</span>
+	 *                     <span class="zh-CN">输出数据流</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	public static void writeEntryPath(final String entryPath, @Nonnull final ByteArrayOutputStream outputStream)
 			throws ZipException {
 		writeBytes(convertCharset(entryPath), outputStream);

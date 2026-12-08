@@ -35,8 +35,20 @@ import java.io.RandomAccessFile;
  */
 public final class LocalFileHeader extends FileHeader {
 
+	/**
+	 * <span class="en-US">Extra field</span>
+	 * <span class="zh-CN">本地头扩展字段</span>
+	 */
 	private byte[] extraField;
+	/**
+	 * <span class="en-US">Offset start of data</span>
+	 * <span class="zh-CN">条目正文的起始偏移量</span>
+	 */
 	private long offsetStartOfData;
+	/**
+	 * <span class="en-US">Write compress size in ZIP64 extra record</span>
+	 * <span class="zh-CN">是否将压缩长度写入 ZIP64 扩展字段</span>
+	 */
 	private boolean writeCompressSizeInZip64ExtraRecord;
 
 	/**

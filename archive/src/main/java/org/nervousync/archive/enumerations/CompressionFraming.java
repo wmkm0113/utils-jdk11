@@ -25,5 +25,29 @@ package org.nervousync.archive.enumerations;
  * @version $Revision: 1.0.0 $ $Date: Oct 26, 2026 09:37:28 $
  */
 public enum CompressionFraming {
-	RAW, GZIP, BZIP2_STREAM, LZMA_ALONE, XZ
+	/**
+	 * <span class="en-US">Uncompressed byte stream</span>
+	 * <span class="zh-CN">无外层压缩封装</span>
+	 */
+	RAW,
+	/**
+	 * <span class="en-US">Gzip</span>
+	 * <span class="zh-CN">gzip 流封装</span>
+	 */
+	GZIP,
+	/**
+	 * <span class="en-US">BZIP2 stream</span>
+	 * <span class="zh-CN">BZip2 流封装</span>
+	 */
+	BZIP2_STREAM,
+	/**
+	 * <span class="en-US">LZMA alone</span>
+	 * <span class="zh-CN">独立 LZMA 流封装</span>
+	 */
+	LZMA_ALONE,
+	/**
+	 * <span class="en-US">XZ</span>
+	 * <span class="zh-CN">XZ 流封装</span>
+	 */
+	XZ
 }

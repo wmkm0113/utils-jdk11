@@ -25,5 +25,34 @@ package org.nervousync.archive.enumerations;
  * @version $Revision: 1.0.0 $ $Date: Oct 26, 2026 09:37:28 $
  */
 public enum EntryType {
-	FILE, DIRECTORY, SYMBOLIC_LINK, HARD_LINK, PAYLOAD, UNKNOWN
+	/**
+	 * <span class="en-US">File</span>
+	 * <span class="zh-CN">普通文件条目</span>
+	 */
+	FILE,
+	/**
+	 * <span class="en-US">Directory</span>
+	 * <span class="zh-CN">目录条目</span>
+	 */
+	DIRECTORY,
+	/**
+	 * <span class="en-US">Symbolic link</span>
+	 * <span class="zh-CN">符号链接条目</span>
+	 */
+	SYMBOLIC_LINK,
+	/**
+	 * <span class="en-US">Hard link</span>
+	 * <span class="zh-CN">硬链接条目</span>
+	 */
+	HARD_LINK,
+	/**
+	 * <span class="en-US">Payload entry</span>
+	 * <span class="zh-CN">正文数据条目</span>
+	 */
+	PAYLOAD,
+	/**
+	 * <span class="en-US">Unrecognized entry type</span>
+	 * <span class="zh-CN">未识别的条目类型</span>
+	 */
+	UNKNOWN
 }

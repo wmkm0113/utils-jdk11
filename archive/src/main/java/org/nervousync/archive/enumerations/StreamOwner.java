@@ -25,5 +25,14 @@ package org.nervousync.archive.enumerations;
  * @version $Revision: 1.0.0 $ $Date: Oct 26, 2026 09:37:28 $
  */
 public enum StreamOwner {
-	CALLER, ARCHIVE
+	/**
+	 * <span class="en-US">The caller closes the stream</span>
+	 * <span class="zh-CN">调用方负责关闭流</span>
+	 */
+	CALLER,
+	/**
+	 * <span class="en-US">The archive closes the stream</span>
+	 * <span class="zh-CN">归档对象负责关闭流</span>
+	 */
+	ARCHIVE
 }

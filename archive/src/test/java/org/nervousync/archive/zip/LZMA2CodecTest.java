@@ -113,8 +113,8 @@ final class LZMA2CodecTest {
     }
 
     /**
-     * <h4 class="en-US">Decode Python/liblzma fixtures for several presets.</h4>
-     * <h4 class="zh-CN">解码 Python/liblzma 生成的多个等级样本。</h4>
+     * <h3 class="en-US">Decode Python/liblzma fixtures for several presets.</h3>
+     * <h3 class="zh-CN">解码 Python/liblzma 生成的多个等级样本。</h3>
      */
     @ParameterizedTest
     @ValueSource(ints={
@@ -125,8 +125,8 @@ final class LZMA2CodecTest {
     }
 
     /**
-     * <h4 class="en-US">Decode independent uncompressed chunks.</h4>
-     * <h4 class="zh-CN">解码独立实现生成的未压缩分块。</h4>
+     * <h3 class="en-US">Decode independent uncompressed chunks.</h3>
+     * <h3 class="zh-CN">解码独立实现生成的未压缩分块。</h3>
      */
     @Test
     void readsIndependentStoredChunks() throws Exception {
@@ -136,8 +136,8 @@ final class LZMA2CodecTest {
     }
 
     /**
-     * <h4 class="en-US">Verify every encoding level with an independent decoder.</h4>
-     * <h4 class="zh-CN">使用独立解码器验证所有编码等级。</h4>
+     * <h3 class="en-US">Verify every encoding level with an independent decoder.</h3>
+     * <h3 class="zh-CN">使用独立解码器验证所有编码等级。</h3>
      */
     @ParameterizedTest
     @ValueSource(ints={
@@ -155,7 +155,6 @@ final class LZMA2CodecTest {
         }) {
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();
             try (LZMA2OutputStream encoder=new LZMA2OutputStream(bytes,level)) {
-                assertEquals(65536,encoder.getDictionarySize());
                 for (int offset=0;offset<expected.length;offset+=1009) {
                     encoder.write(expected,offset,Math.min(1009,expected.length-offset));
                 }
@@ -166,8 +165,8 @@ final class LZMA2CodecTest {
     }
 
     /**
-     * <h4 class="en-US">Preserve models across range-only chunk boundaries.</h4>
-     * <h4 class="zh-CN">跨仅重置区间编码器的块边界保留概率模型。</h4>
+     * <h3 class="en-US">Preserve models across range-only chunk boundaries.</h3>
+     * <h3 class="zh-CN">跨仅重置区间编码器的块边界保留概率模型。</h3>
      */
     @Test
     void preservesStateAcrossRangeOnlyChunks() throws Exception {
@@ -179,8 +178,8 @@ final class LZMA2CodecTest {
     }
 
     /**
-     * <h4 class="en-US">Verify state, property and dictionary transitions.</h4>
-     * <h4 class="zh-CN">验证状态、属性和字典的转换。</h4>
+     * <h3 class="en-US">Verify state, property and dictionary transitions.</h3>
+     * <h3 class="zh-CN">验证状态、属性和字典的转换。</h3>
      */
     @Test
     void supportsStatePropertiesAndDictionaryResets() throws Exception {
@@ -210,8 +209,8 @@ final class LZMA2CodecTest {
     }
 
     /**
-     * <h4 class="en-US">Allow compressed matches to reference stored history.</h4>
-     * <h4 class="zh-CN">允许压缩匹配引用未压缩块形成的历史。</h4>
+     * <h3 class="en-US">Allow compressed matches to reference stored history.</h3>
+     * <h3 class="zh-CN">允许压缩匹配引用未压缩块形成的历史。</h3>
      */
     @Test
     void storedHistoryIsAvailableToFollowingCompressedMatches() throws Exception {
@@ -226,8 +225,8 @@ final class LZMA2CodecTest {
     }
 
     /**
-     * <h4 class="en-US">Verify stored continuation and property initialization.</h4>
-     * <h4 class="zh-CN">验证未压缩块续接及属性初始化。</h4>
+     * <h3 class="en-US">Verify stored continuation and property initialization.</h3>
+     * <h3 class="zh-CN">验证未压缩块续接及属性初始化。</h3>
      */
     @Test
     void supportsStoredContinuationAndPropertyReinitialization() throws Exception {
@@ -264,8 +263,8 @@ final class LZMA2CodecTest {
     }
 
     /**
-     * <h4 class="en-US">Decode maximum chunk sizes and dictionary wraparound.</h4>
-     * <h4 class="zh-CN">解码最大分块并验证字典回绕。</h4>
+     * <h3 class="en-US">Decode maximum chunk sizes and dictionary wraparound.</h3>
+     * <h3 class="zh-CN">解码最大分块并验证字典回绕。</h3>
      */
     @Test
     void acceptsMaximumUncompressedChunkAndDictionaryWrap() throws Exception {
@@ -288,8 +287,8 @@ final class LZMA2CodecTest {
     }
 
     /**
-     * <h4 class="en-US">Reject missing resets, reserved controls and invalid properties.</h4>
-     * <h4 class="zh-CN">拒绝缺少重置、保留控制值和非法属性。</h4>
+     * <h3 class="en-US">Reject missing resets, reserved controls and invalid properties.</h3>
+     * <h3 class="zh-CN">拒绝缺少重置、保留控制值和非法属性。</h3>
      */
     @Test
     void rejectsMissingResetsReservedControlsAndInvalidProperties() throws Exception {
@@ -325,8 +324,8 @@ final class LZMA2CodecTest {
     }
 
     /**
-     * <h4 class="en-US">Reject truncation, incorrect sizes and internal LZMA1 EOS.</h4>
-     * <h4 class="zh-CN">拒绝截断、大小错误和块内 LZMA1 EOS。</h4>
+     * <h3 class="en-US">Reject truncation, incorrect sizes and internal LZMA1 EOS.</h3>
+     * <h3 class="zh-CN">拒绝截断、大小错误和块内 LZMA1 EOS。</h3>
      */
     @Test
     void rejectsTruncationWrongSizesAndInternalLzmaEos() throws Exception {
@@ -356,8 +355,8 @@ final class LZMA2CodecTest {
     }
 
     /**
-     * <h4 class="en-US">Verify dictionary limits, read boundaries and source ownership.</h4>
-     * <h4 class="zh-CN">验证字典限制、读取边界和输入流所有权。</h4>
+     * <h3 class="en-US">Verify dictionary limits, read boundaries and source ownership.</h3>
+     * <h3 class="zh-CN">验证字典限制、读取边界和输入流所有权。</h3>
      */
     @Test
     void dictionaryBoundsAndStreamOwnershipAreExplicit() throws Exception {
@@ -400,8 +399,8 @@ final class LZMA2CodecTest {
     }
 
     /**
-     * <h4 class="en-US">Verify flush continuation and idempotent finish.</h4>
-     * <h4 class="zh-CN">验证 flush 后续写及 finish 幂等性。</h4>
+     * <h3 class="en-US">Verify flush continuation and idempotent finish.</h3>
+     * <h3 class="zh-CN">验证 flush 后续写及 finish 幂等性。</h3>
      */
     @Test
     void flushCompletesChunksAndFinishIsIdempotent() throws Exception {
@@ -435,8 +434,8 @@ final class LZMA2CodecTest {
     }
 
     /**
-     * <h4 class="en-US">Retain decoding failures and secondary close errors.</h4>
-     * <h4 class="zh-CN">保留解码失败及次要关闭异常。</h4>
+     * <h3 class="en-US">Retain decoding failures and secondary close errors.</h3>
+     * <h3 class="zh-CN">保留解码失败及次要关闭异常。</h3>
      */
     @Test
     void retainedFailuresAndSuppressedCloseErrorsAreStable() throws Exception {

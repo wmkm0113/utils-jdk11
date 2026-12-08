@@ -31,26 +31,110 @@ import java.util.List;
  */
 public class FileHeader {
 
+	/**
+	 * <span class="en-US">Signature</span>
+	 * <span class="zh-CN">ZIP 记录签名</span>
+	 */
 	private int signature;
+	/**
+	 * <span class="en-US">Minimum ZIP version needed to extract this entry</span>
+	 * <span class="zh-CN">解压所需的最低 ZIP 版本</span>
+	 */
 	private int extractNeeded;
+	/**
+	 * <span class="en-US">General purpose flag</span>
+	 * <span class="zh-CN">通用标志位</span>
+	 */
 	private byte[] generalPurposeFlag;
+	/**
+	 * <span class="en-US">Compression method</span>
+	 * <span class="zh-CN">ZIP 压缩方法</span>
+	 */
 	private int compressionMethod;
+	/**
+	 * <span class="en-US">Last mod file time</span>
+	 * <span class="zh-CN">文件最后修改时间字段</span>
+	 */
 	private int lastModFileTime;
+	/**
+	 * <span class="en-US">Crc32</span>
+	 * <span class="zh-CN">条目的 CRC-32 校验值</span>
+	 */
 	private long crc32;
+	/**
+	 * <span class="en-US">CRC buffer</span>
+	 * <span class="zh-CN">CRC 字节缓冲区</span>
+	 */
 	private byte[] crcBuffer;
+	/**
+	 * <span class="en-US">Compressed size</span>
+	 * <span class="zh-CN">压缩后长度（字节）</span>
+	 */
 	private long compressedSize;
+	/**
+	 * <span class="en-US">Original size</span>
+	 * <span class="zh-CN">未压缩长度（字节）</span>
+	 */
 	private long originalSize;
+	/**
+	 * <span class="en-US">Entry path</span>
+	 * <span class="zh-CN">归档内的条目路径</span>
+	 */
 	private String entryPath;
+	/**
+	 * <span class="en-US">File name length</span>
+	 * <span class="zh-CN">编码后文件名的字节数</span>
+	 */
 	private int fileNameLength;
+	/**
+	 * <span class="en-US">Extra field length</span>
+	 * <span class="zh-CN">扩展字段字节数</span>
+	 */
 	private int extraFieldLength;
+	/**
+	 * <span class="en-US">Password</span>
+	 * <span class="zh-CN">用于条目加密或解密的密码</span>
+	 */
 	private char[] password;
+	/**
+	 * <span class="en-US">Extra data records</span>
+	 * <span class="zh-CN">扩展数据记录列表</span>
+	 */
 	private List<ExtraDataRecord> extraDataRecords;
+	/**
+	 * <span class="en-US">ZIP64 extend info</span>
+	 * <span class="zh-CN">ZIP64 扩展信息</span>
+	 */
 	private Zip64ExtendInfo zip64ExtendInfo;
+	/**
+	 * <span class="en-US">AES extra data record</span>
+	 * <span class="zh-CN">WinZip AES 扩展记录</span>
+	 */
 	private AESExtraDataRecord aesExtraDataRecord;
+	/**
+	 * <span class="en-US">File name UTF8 encoded</span>
+	 * <span class="zh-CN">文件名是否使用 UTF-8 编码</span>
+	 */
 	private boolean fileNameUTF8Encoded;
+	/**
+	 * <span class="en-US">Is encrypted</span>
+	 * <span class="zh-CN">条目是否已加密</span>
+	 */
 	private boolean isEncrypted;
+	/**
+	 * <span class="en-US">Data descriptor exists</span>
+	 * <span class="zh-CN">是否存在数据描述符</span>
+	 */
 	private boolean dataDescriptorExists;
+	/**
+	 * <span class="en-US">ZIP64 entry</span>
+	 * <span class="zh-CN">条目是否使用 ZIP64</span>
+	 */
 	private boolean zip64Entry;
+	/**
+	 * <span class="en-US">Method used to encrypt the entry</span>
+	 * <span class="zh-CN">条目加密方式</span>
+	 */
 	private int encryptionMethod = ZipGlobals.ENC_NO_ENCRYPTION;
 
 	/**
@@ -332,10 +416,26 @@ public class FileHeader {
 		this.dataDescriptorExists = dataDescriptorExists;
 	}
 
+	/**
+	 * <h3 class="en-US">Read the ZIP64 entry flag</h3>
+	 *
+	 * <h3 class="zh-CN">获取条目的 ZIP64 标志</h3>
+	 *
+	 * @return <span class="en-US">ZIP64 entry flag</span>
+	 *         <span class="zh-CN">条目的 ZIP64 标志</span>
+	 */
 	public boolean isZip64Entry() {
 		return this.zip64Entry;
 	}
 
+	/**
+	 * <h3 class="en-US">Set the ZIP64 entry flag</h3>
+	 *
+	 * <h3 class="zh-CN">设置条目的 ZIP64 标志</h3>
+	 *
+	 * @param zip64Entry <span class="en-US">ZIP64 entry</span>
+	 *                   <span class="zh-CN">条目是否使用 ZIP64</span>
+	 */
 	public void setZip64Entry(final boolean zip64Entry) {
 		this.zip64Entry = zip64Entry;
 	}

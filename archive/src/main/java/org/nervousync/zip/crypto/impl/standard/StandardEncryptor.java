@@ -29,7 +29,15 @@ import org.nervousync.zip.crypto.Cryptor;
  */
 public final class StandardEncryptor implements Cryptor {
 
+	/**
+	 * <span class="en-US">Standard crypto engine</span>
+	 * <span class="zh-CN">传统 ZIP 密码引擎</span>
+	 */
 	private final StandardCryptoEngine standardCryptoEngine;
+	/**
+	 * <span class="en-US">Encoded header bytes</span>
+	 * <span class="zh-CN">编码后的头部字节</span>
+	 */
 	private byte[] headerBytes;
 
 	/**
@@ -73,6 +81,18 @@ public final class StandardEncryptor implements Cryptor {
 		return headerBytes == null ? new byte[0] : headerBytes.clone();
 	}
 
+	/**
+	 * <h3 class="en-US">Initialize the traditional ZIP encryption header</h3>
+	 *
+	 * <h3 class="zh-CN">初始化传统 ZIP 加密头</h3>
+	 *
+	 * @param password <span class="en-US">Password</span>
+	 *                 <span class="zh-CN">用于条目加密或解密的密码</span>
+	 * @param crc <span class="en-US">CRC</span>
+	 *            <span class="zh-CN">CRC 校验状态</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void init(final char[] password, final int crc) throws ZipException {
 		if (password == null || password.length == 0) {
 			throw new ZipException(0x0000001B0006L);
@@ -89,6 +109,14 @@ public final class StandardEncryptor implements Cryptor {
 		this.process(this.headerBytes);
 	}
 
+	/**
+	 * <h3 class="en-US">Generate random bytes for the encryption header</h3>
+	 *
+	 * <h3 class="zh-CN">为加密头生成随机字节</h3>
+	 *
+	 * @return <span class="en-US">Random encryption header bytes</span>
+	 *         <span class="zh-CN">用于加密头的随机字节</span>
+	 */
 	private byte[] generateRandomBytes() {
 		byte[] buffer = new byte[ZipGlobals.STD_DEC_HDR_SIZE];
 
@@ -99,6 +127,16 @@ public final class StandardEncryptor implements Cryptor {
 		return buffer;
 	}
 
+	/**
+	 * <h3 class="en-US">Encrypt a byte and advance the ZipCrypto keys</h3>
+	 *
+	 * <h3 class="zh-CN">加密一个字节并更新 ZipCrypto 密钥</h3>
+	 *
+	 * @param b <span class="en-US">Plaintext byte</span>
+	 *          <span class="zh-CN">明文字节</span>
+	 * @return <span class="en-US">Encrypted byte</span>
+	 *         <span class="zh-CN">密文字节</span>
+	 */
 	private byte encryptByte(final byte b) {
 		byte temp = (byte) (b ^ this.standardCryptoEngine.processByte() & 0xFF);
 		this.standardCryptoEngine.updateKeys(b);

@@ -110,10 +110,30 @@ public final class RC4EncryptionProvider implements EncryptionProvider {
 		return CryptoUtils.RC4Decryptor(sessionKey);
 	}
 
+	/**
+	 * <h3 class="en-US">Test whether the cipher supports the key length</h3>
+	 *
+	 * <h3 class="zh-CN">检查算法是否支持指定密钥长度</h3>
+	 *
+	 * @param keyBitLength <span class="en-US">Key bit length</span>
+	 *                     <span class="zh-CN">密钥长度（位）</span>
+	 * @return <span class="en-US">Whether the key size is supported</span>
+	 *         <span class="zh-CN">是否支持此密钥长度</span>
+	 */
 	private static boolean supportedKeySize(final int keyBitLength) {
 		return keyBitLength == 40 || keyBitLength == 64 || keyBitLength == 128;
 	}
 
+	/**
+	 * <h3 class="en-US">Validate the cipher parameters</h3>
+	 *
+	 * <h3 class="zh-CN">校验密码算法的参数</h3>
+	 *
+	 * @param key <span class="en-US">Encoded cipher key</span>
+	 *            <span class="zh-CN">编码后的密码算法密钥</span>
+	 * @throws CryptoException <span class="en-US">If the cryptographic parameters or cipher operation are invalid</span>
+	 *                         <span class="zh-CN">密码参数无效或密码运算失败时抛出</span>
+	 */
 	private static void validate(final byte[] key) throws CryptoException {
 		if (key == null || !supportedKeySize(key.length * Byte.SIZE)) {
 			throw new CryptoException(0x0000001B0004L);

@@ -15,14 +15,16 @@
  * limitations under the License.
  */
 
-package org.nervousync.archive.core;
+package org.nervousync.archive;
 
-import org.nervousync.archive.enumerations.OpenMode;
+import org.nervousync.enumerations.archive.OpenMode;
 import org.nervousync.utils.commons.StringUtils;
 
 import java.io.*;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -85,6 +87,41 @@ public interface DataFile extends DataInput, DataOutput, Closeable {
 	 */
 	default FileInputStream inputStream() throws IOException {
 		return null;
+	}
+
+	/**
+	 * <h3 class="en-US">Atomically publish a staged file or directory to the specified location.</h3>
+	 * <h3 class="zh-CN">将暂存文件或目录原子发布到指定地址。</h3>
+	 *
+	 * @param staged      <span class="en-US">Local staging path.</span>
+	 *                    <span class="zh-CN">本地暂存路径。</span>
+	 * @param destination <span class="en-US">Target location in this provider.</span>
+	 *                    <span class="zh-CN">当前存储实现中的目标地址。</span>
+	 * @param replace     <span class="en-US">Whether an existing destination may be replaced.</span>
+	 *                    <span class="zh-CN">是否允许替换已存在的目标。</span>
+	 * @throws IOException <span class="en-US">If publication is unsupported or fails.</span>
+	 *                     <span class="zh-CN">不支持发布或发布失败时抛出。</span>
+	 */
+	default void publishArchive(final Path staged, final String destination, final boolean replace) throws IOException {
+		throw new IOException("Archive publication is unsupported by this data file provider");
+	}
+
+	/**
+	 * <h3 class="en-US">Publish staged volumes, restoring backed-up originals if installation fails.</h3>
+	 * <h3 class="zh-CN">发布暂存卷，安装失败时恢复已备份的原卷。</h3>
+	 *
+	 * @param stagedVolumes   <span class="en-US">Local staging paths mapped to destination locations.</span>
+	 *                        <span class="zh-CN">本地暂存路径与目标地址映射。</span>
+	 * @param originalVolumes <span class="en-US">Locations the caller allows this operation to replace or retire.</span>
+	 *                        <span class="zh-CN">允许替换或移除的原卷地址。</span>
+	 * @param backupDirectory <span class="en-US">Local recovery directory owned by the caller.</span>
+	 *                        <span class="zh-CN">调用方管理的本地恢复目录。</span>
+	 * @throws IOException <span class="en-US">If publication is unsupported or fails.</span>
+	 *                     <span class="zh-CN">不支持发布或发布失败时抛出。</span>
+	 */
+	default void publishArchiveSet(final Map<Path, String> stagedVolumes, final List<String> originalVolumes,
+	                               final Path backupDirectory) throws IOException {
+		throw new IOException("Archive volume publication is unsupported by this data file provider");
 	}
 
 	/**

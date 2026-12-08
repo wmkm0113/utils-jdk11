@@ -24,13 +24,45 @@ package org.nervousync.zip.models.header;
  */
 public final class GeneralFileHeader extends FileHeader {
 
+	/**
+	 * <span class="en-US">ZIP version and host system used to create the entry</span>
+	 * <span class="zh-CN">创建归档所用的 ZIP 版本字段</span>
+	 */
 	private int madeVersion;
+	/**
+	 * <span class="en-US">Encoded entry comment length in bytes</span>
+	 * <span class="zh-CN">条目注释长度（字节）</span>
+	 */
 	private int fileCommentLength;
+	/**
+	 * <span class="en-US">Disk number start</span>
+	 * <span class="zh-CN">条目起始分卷编号</span>
+	 */
 	private long diskNumberStart;
+	/**
+	 * <span class="en-US">Internal file attr</span>
+	 * <span class="zh-CN">内部文件属性</span>
+	 */
 	private byte[] internalFileAttr;
+	/**
+	 * <span class="en-US">External file attr</span>
+	 * <span class="zh-CN">外部文件属性</span>
+	 */
 	private byte[] externalFileAttr;
+	/**
+	 * <span class="en-US">Offset local header</span>
+	 * <span class="zh-CN">本地文件头偏移量</span>
+	 */
 	private long offsetLocalHeader;
+	/**
+	 * <span class="en-US">File comment</span>
+	 * <span class="zh-CN">条目注释</span>
+	 */
 	private String fileComment;
+	/**
+	 * <span class="en-US">Is directory</span>
+	 * <span class="zh-CN">条目是否为目录</span>
+	 */
 	private boolean isDirectory;
 
 	/**

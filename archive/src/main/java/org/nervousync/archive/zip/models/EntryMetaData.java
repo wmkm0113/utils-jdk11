@@ -169,6 +169,20 @@ public final class EntryMetaData {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Add the permission when its mode bit is set</h3>
+	 *
+	 * <h3 class="zh-CN">在模式位已设置时添加相应权限</h3>
+	 *
+	 * @param permissions <span class="en-US">Permission set to update</span>
+	 *                    <span class="zh-CN">待更新的权限集合</span>
+	 * @param mode <span class="en-US">Mode</span>
+	 *             <span class="zh-CN">操作模式</span>
+	 * @param mask <span class="en-US">Permission bit mask</span>
+	 *             <span class="zh-CN">权限位掩码</span>
+	 * @param permission <span class="en-US">Permission</span>
+	 *                   <span class="zh-CN">掩码对应的权限</span>
+	 */
 	private static void addPermission(final Set<PosixFilePermission> permissions, final int mode,
 	                                  final int mask, final PosixFilePermission permission) {
 		if ((mode & mask) != 0) {

@@ -23,7 +23,7 @@ import org.nervousync.archive.data.LocalDataFile;
 import org.nervousync.archive.enumerations.zip.AesVendor;
 import org.nervousync.archive.exceptions.ArchiveException;
 import org.nervousync.archive.options.ArchiveOptions;
-import org.nervousync.archive.zip.io.ZipArchiveInputStream;
+import org.nervousync.archive.zip.io.ZipSplitInputStream;
 import org.nervousync.archive.zip.models.crypto.AesEncryptionInfo;
 import org.nervousync.archive.zip.models.ExtraDataRecord;
 import org.nervousync.archive.zip.models.header.GeneralFileHeader;
@@ -387,8 +387,8 @@ final class LocalFileHeaderTest {
 		ArchiveOptions options = ArchiveOptions.newBuilder().strict(true).build();
 		ZipOptions zipOptions = ZipOptions.newBuilder().splitArchive(true, 64L * 1024L).build();
 
-		try (ZipArchiveInputStream inputStream =
-				     new ZipArchiveInputStream(new LocalDataFile(finalPart.toString(), "r"), zipOptions)) {
+		try (ZipSplitInputStream inputStream =
+				     new ZipSplitInputStream(new LocalDataFile(finalPart.toString(), "r"), zipOptions)) {
 
 			assertThrows(ArchiveException.class,
 					() -> ZipAdaptor.readLocalFileHeader(inputStream, generalHeader, options));
@@ -476,8 +476,8 @@ final class LocalFileHeaderTest {
 				.confirm()
 				.build();
 
-		try (ZipArchiveInputStream inputStream =
-				     new ZipArchiveInputStream(new LocalDataFile(archivePath.toString(), "r"),
+		try (ZipSplitInputStream inputStream =
+				     new ZipSplitInputStream(new LocalDataFile(archivePath.toString(), "r"),
 						     ZipOptions.newBuilder().build())) {
 
 			return ZipAdaptor.readLocalFileHeader(inputStream, generalFileHeader, options);

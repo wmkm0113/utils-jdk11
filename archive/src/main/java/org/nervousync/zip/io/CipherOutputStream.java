@@ -69,8 +69,20 @@ public class CipherOutputStream extends OutputStream {
 	 * Source file
 	 */
 	private File sourceFile;
+	/**
+	 * <span class="en-US">General file header</span>
+	 * <span class="zh-CN">中央目录文件头</span>
+	 */
 	private GeneralFileHeader generalFileHeader;
+	/**
+	 * <span class="en-US">Local file header</span>
+	 * <span class="zh-CN">本地文件头</span>
+	 */
 	private LocalFileHeader localFileHeader;
+	/**
+	 * <span class="en-US">Encryptor</span>
+	 * <span class="zh-CN">条目加密器</span>
+	 */
 	private Cryptor encryptor;
 	/**
 	 * The Zip options.
@@ -84,13 +96,29 @@ public class CipherOutputStream extends OutputStream {
 	 * CRC
 	 */
 	final CRC32 crc;
+	/**
+	 * <span class="en-US">Cumulative bytes written</span>
+	 * <span class="zh-CN">累计写出字节数</span>
+	 */
 	private long totalWriteBytes;
+	/**
+	 * <span class="en-US">Cumulative bytes read</span>
+	 * <span class="zh-CN">累计读入字节数</span>
+	 */
 	private long totalReadBytes;
 	/**
 	 * The Bytes written for this file.
 	 */
 	long bytesWrittenForThisFile;
+	/**
+	 * <span class="en-US">Pending buffer</span>
+	 * <span class="zh-CN">等待处理的字节缓冲区</span>
+	 */
 	private final byte[] pendingBuffer;
+	/**
+	 * <span class="en-US">Pending buffer length</span>
+	 * <span class="zh-CN">待处理缓冲区中的有效字节数</span>
+	 */
 	private int pendingBufferLength;
 
 	/**
@@ -345,6 +373,20 @@ public class CipherOutputStream extends OutputStream {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Encrypt the selected bytes and write them to the archive</h3>
+	 *
+	 * <h3 class="zh-CN">加密指定字节并写入归档</h3>
+	 *
+	 * @param b <span class="en-US">Buffer containing the bytes to encrypt</span>
+	 *          <span class="zh-CN">存放待加密字节的缓冲区</span>
+	 * @param off <span class="en-US">Starting buffer offset</span>
+	 *            <span class="zh-CN">起始偏移量</span>
+	 * @param len <span class="en-US">Number of bytes</span>
+	 *            <span class="zh-CN">处理长度（字节）</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
 	private void encryptAndWrite(final byte[] b, final int off, final int len) throws IOException {
 		if (this.encryptor != null) {
 			try {
@@ -359,6 +401,11 @@ public class CipherOutputStream extends OutputStream {
 		this.bytesWrittenForThisFile += len;
 	}
 
+	/**
+	 * <h3 class="en-US">Initialize the ZIP file structures for writing</h3>
+	 *
+	 * <h3 class="zh-CN">初始化待写入的 ZIP 文件结构</h3>
+	 */
 	private void initZipFile() {
 		if (this.zipFile.getEndCentralDirectoryRecord() == null) {
 			this.zipFile.setEndCentralDirectoryRecord(new EndCentralDirectoryRecord());
@@ -386,6 +433,14 @@ public class CipherOutputStream extends OutputStream {
 		this.zipFile.getEndCentralDirectoryRecord().setSignature(ZipGlobals.ENDSIG);
 	}
 
+	/**
+	 * <h3 class="en-US">Build the central directory header for the entry</h3>
+	 *
+	 * <h3 class="zh-CN">构建条目的中央目录文件头</h3>
+	 *
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void createGeneralFileHeaders() throws ZipException {
 		boolean zip64Entry = this.zip64Entry();
 		this.generalFileHeader = new GeneralFileHeader();
@@ -514,6 +569,14 @@ public class CipherOutputStream extends OutputStream {
 		this.generalFileHeader.setGeneralPurposeFlag(generalPurposeFlag);
 	}
 
+	/**
+	 * <h3 class="en-US">Build the WinZip AES extra record</h3>
+	 *
+	 * <h3 class="zh-CN">构建 WinZip AES 扩展记录</h3>
+	 *
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void generateAESExtraDataRecord() throws ZipException {
 		if (this.zipOptions == null) {
 			throw new ZipException(0x000000FF0001L);
@@ -539,6 +602,18 @@ public class CipherOutputStream extends OutputStream {
 		this.generalFileHeader.setAesExtraDataRecord(aesExtraDataRecord);
 	}
 
+	/**
+	 * <h3 class="en-US">Encode file attributes for the ZIP entry</h3>
+	 *
+	 * <h3 class="zh-CN">将文件属性编码为 ZIP 条目属性</h3>
+	 *
+	 * @param file <span class="en-US">File</span>
+	 *             <span class="zh-CN">待处理文件</span>
+	 * @return <span class="en-US">Encoded file attributes</span>
+	 *         <span class="zh-CN">编码后的文件属性</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private int getFileAttributes(final File file) throws ZipException {
 		if (file == null) {
 			throw new ZipException(0x000000FF0001L);
@@ -559,6 +634,18 @@ public class CipherOutputStream extends OutputStream {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Build the ZIP general-purpose flag bits</h3>
+	 *
+	 * <h3 class="zh-CN">生成 ZIP 通用标志位</h3>
+	 *
+	 * @param isEncrypted <span class="en-US">Is encrypted</span>
+	 *                    <span class="zh-CN">条目是否已加密</span>
+	 * @param compressionMethod <span class="en-US">Compression method</span>
+	 *                          <span class="zh-CN">ZIP 压缩方法</span>
+	 * @return <span class="en-US">General-purpose bit flags</span>
+	 *         <span class="zh-CN">通用标志位数组</span>
+	 */
 	private int[] generateGeneralPurposeBitArray(final boolean isEncrypted, final int compressionMethod) {
 		int[] generalPurposeFlag = new int[8];
 
@@ -578,6 +665,14 @@ public class CipherOutputStream extends OutputStream {
 		return generalPurposeFlag;
 	}
 
+	/**
+	 * <h3 class="en-US">Build the local file header for the current entry</h3>
+	 *
+	 * <h3 class="zh-CN">构建当前条目的本地文件头</h3>
+	 *
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void createLocalFileHeaders() throws ZipException {
 		if (this.generalFileHeader == null) {
 			throw new ZipException(0x0000001B000FL);
@@ -602,6 +697,14 @@ public class CipherOutputStream extends OutputStream {
 		this.localFileHeader.setGeneralPurposeFlag(this.generalFileHeader.getGeneralPurposeFlag().clone());
 	}
 
+	/**
+	 * <h3 class="en-US">Initialize the entry encryptor</h3>
+	 *
+	 * <h3 class="zh-CN">初始化条目加密器</h3>
+	 *
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void initEncryptor() throws ZipException {
 		if (this.zipOptions.isEncryptFiles()) {
 			switch (this.zipOptions.getEncryptionMethod()) {
@@ -620,6 +723,20 @@ public class CipherOutputStream extends OutputStream {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Serialize the local file header to the output</h3>
+	 *
+	 * <h3 class="zh-CN">将本地文件头序列化到输出流</h3>
+	 *
+	 * @param localFileHeader <span class="en-US">Local file header</span>
+	 *                        <span class="zh-CN">本地文件头</span>
+	 * @param outputStream <span class="en-US">Output stream</span>
+	 *                     <span class="zh-CN">输出数据流</span>
+	 * @return <span class="en-US">Number of header bytes written</span>
+	 *         <span class="zh-CN">实际写出的头部字节数</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private int writeLocalFileHeader(final LocalFileHeader localFileHeader, final OutputStream outputStream)
 			throws ZipException {
 		if (localFileHeader == null) {
@@ -691,6 +808,14 @@ public class CipherOutputStream extends OutputStream {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Test whether the current entry requires ZIP64</h3>
+	 *
+	 * <h3 class="zh-CN">判断当前条目是否需要 ZIP64</h3>
+	 *
+	 * @return <span class="en-US">Whether ZIP64 encoding is needed</span>
+	 *         <span class="zh-CN">是否需要 ZIP64 编码</span>
+	 */
 	private boolean zip64Entry() {
 		if (Zip64Mode.ALWAYS.equals(this.zipOptions.getZip64Mode())) {
 			return Boolean.TRUE;
@@ -713,6 +838,16 @@ public class CipherOutputStream extends OutputStream {
 		return required;
 	}
 
+	/**
+	 * <h3 class="en-US">Calculate an upper bound for the compressed size</h3>
+	 *
+	 * <h3 class="zh-CN">计算压缩后长度的上界</h3>
+	 *
+	 * @param originalSize <span class="en-US">Original size</span>
+	 *                     <span class="zh-CN">未压缩长度（字节）</span>
+	 * @return <span class="en-US">Upper bound in bytes</span>
+	 *         <span class="zh-CN">字节数上界</span>
+	 */
 	private long maximumCompressedSize(final long originalSize) {
 		long result = originalSize;
 		if (this.zipOptions.getCompressionMethod() == ZipGlobals.COMP_DEFLATE) {
@@ -737,6 +872,18 @@ public class CipherOutputStream extends OutputStream {
 		return result;
 	}
 
+	/**
+	 * <h3 class="en-US">Add size estimates with saturation on overflow</h3>
+	 *
+	 * <h3 class="zh-CN">相加长度估计值并在溢出时取上限</h3>
+	 *
+	 * @param left <span class="en-US">Left</span>
+	 *             <span class="zh-CN">第一个加数</span>
+	 * @param right <span class="en-US">Right</span>
+	 *              <span class="zh-CN">第二个加数</span>
+	 * @return <span class="en-US">Sum capped at the maximum representable value</span>
+	 *         <span class="zh-CN">计算结果，溢出时取可表示的最大值</span>
+	 */
 	private static long saturatedAdd(final long left, final long right) {
 		if (right > 0L && left > Long.MAX_VALUE - right) {
 			return Long.MAX_VALUE;

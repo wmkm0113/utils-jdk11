@@ -25,5 +25,19 @@ package org.nervousync.enumerations.zip;
  * @version $Revision: 1.0.0 $ $Date: Oct 15, 2026 09:37:28 $
  */
 public enum Zip64Mode {
-	AUTO, ALWAYS, NEVER
+	/**
+	 * <span class="en-US">Select automatically</span>
+	 * <span class="zh-CN">自动选择处理方式</span>
+	 */
+	AUTO,
+	/**
+	 * <span class="en-US">Always use ZIP64 encoding</span>
+	 * <span class="zh-CN">始终使用 ZIP64 编码</span>
+	 */
+	ALWAYS,
+	/**
+	 * <span class="en-US">Disable ZIP64 encoding</span>
+	 * <span class="zh-CN">禁用 ZIP64 编码</span>
+	 */
+	NEVER
 }

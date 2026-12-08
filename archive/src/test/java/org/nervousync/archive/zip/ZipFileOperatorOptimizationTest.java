@@ -19,7 +19,7 @@ package org.nervousync.archive.zip;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.nervousync.archive.core.DataFile;
+import org.nervousync.archive.DataFile;
 import org.nervousync.archive.data.LocalDataFile;
 import org.nervousync.archive.exceptions.ArchiveException;
 import org.nervousync.archive.options.ArchiveOptions;

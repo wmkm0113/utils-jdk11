@@ -598,6 +598,14 @@ public final class StrongKey {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Reverse the bytes in place</h3>
+	 *
+	 * <h3 class="zh-CN">原地反转字节顺序</h3>
+	 *
+	 * @param bytes <span class="en-US">Bytes</span>
+	 *              <span class="zh-CN">字节数组</span>
+	 */
 	private static void reverse(final byte[] bytes) {
 		for (int left = 0, right = bytes.length - 1; left < right; left++, right--) {
 			byte value = bytes[left];
@@ -606,6 +614,11 @@ public final class StrongKey {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Prevent instantiation of the Strong Encryption key utility</h3>
+	 *
+	 * <h3 class="zh-CN">禁止实例化强加密密钥工具类</h3>
+	 */
 	private StrongKey() {
 	}
 }

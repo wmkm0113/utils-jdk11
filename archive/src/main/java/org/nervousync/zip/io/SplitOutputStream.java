@@ -40,6 +40,10 @@ import java.util.Objects;
  */
 public class SplitOutputStream extends OutputStream {
 
+	/**
+	 * <span class="en-US">Header signatures</span>
+	 * <span class="zh-CN">可识别的 ZIP 头签名</span>
+	 */
 	private static final long[] HEADER_SIGNATURES = new long[11];
 
 	static {
@@ -61,12 +65,40 @@ public class SplitOutputStream extends OutputStream {
 	 */
 	private final byte[] oneByteBuffer = new byte[1];
 
+	/**
+	 * <span class="en-US">Data output</span>
+	 * <span class="zh-CN">分卷数据输出目标</span>
+	 */
 	private StandardFile dataOutput;
+	/**
+	 * <span class="en-US">File name</span>
+	 * <span class="zh-CN">文件名称</span>
+	 */
 	private final String fileName;
+	/**
+	 * <span class="en-US">File path</span>
+	 * <span class="zh-CN">文件路径</span>
+	 */
 	private final String filePath;
+	/**
+	 * <span class="en-US">Current full path</span>
+	 * <span class="zh-CN">当前分卷的完整路径</span>
+	 */
 	private final String currentFullPath;
+	/**
+	 * <span class="en-US">Maximum volume length in bytes</span>
+	 * <span class="zh-CN">分卷长度（字节）</span>
+	 */
 	private final long splitLength;
+	/**
+	 * <span class="en-US">Current split file index</span>
+	 * <span class="zh-CN">当前输出分卷索引</span>
+	 */
 	private int currentSplitFileIndex;
+	/**
+	 * <span class="en-US">Bytes written for this part</span>
+	 * <span class="zh-CN">当前分卷已经写入的字节数</span>
+	 */
 	private long bytesWrittenForThisPart;
 
 	/**
@@ -92,10 +124,40 @@ public class SplitOutputStream extends OutputStream {
 		this.bytesWrittenForThisPart = 0L;
 	}
 
+	/**
+	 * <h3 class="en-US">Create an initialized SplitOutputStream</h3>
+	 *
+	 * <h3 class="zh-CN">创建已初始化的 SplitOutputStream 实例</h3>
+	 *
+	 * @param savePath <span class="en-US">Save path</span>
+	 *                 <span class="zh-CN">输出文件路径</span>
+	 * @return <span class="en-US">Initialized SplitOutputStream instance</span>
+	 *         <span class="zh-CN">已初始化的 SplitOutputStream 实例</span>
+	 * @throws FileNotFoundException <span class="en-US">If the required file cannot be opened</span>
+	 *                               <span class="zh-CN">无法打开所需文件时抛出</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	public static SplitOutputStream newInstance(final String savePath) throws FileNotFoundException, ZipException {
 		return new SplitOutputStream(savePath, Globals.DEFAULT_VALUE_LONG);
 	}
 
+	/**
+	 * <h3 class="en-US">Create an initialized SplitOutputStream</h3>
+	 *
+	 * <h3 class="zh-CN">创建已初始化的 SplitOutputStream 实例</h3>
+	 *
+	 * @param savePath <span class="en-US">Save path</span>
+	 *                 <span class="zh-CN">输出文件路径</span>
+	 * @param splitLength <span class="en-US">Maximum volume length in bytes</span>
+	 *                    <span class="zh-CN">分卷长度（字节）</span>
+	 * @return <span class="en-US">Initialized SplitOutputStream instance</span>
+	 *         <span class="zh-CN">已初始化的 SplitOutputStream 实例</span>
+	 * @throws FileNotFoundException <span class="en-US">If the required file cannot be opened</span>
+	 *                               <span class="zh-CN">无法打开所需文件时抛出</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	public static SplitOutputStream newInstance(final String savePath, final long splitLength)
 			throws FileNotFoundException, ZipException {
 		if (splitLength >= 0 && splitLength < ZipGlobals.MIN_SPLIT_LENGTH) {
@@ -182,6 +244,18 @@ public class SplitOutputStream extends OutputStream {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Check whether the current volume has room for the buffer</h3>
+	 *
+	 * <h3 class="zh-CN">判断当前分卷能否容纳缓冲区数据</h3>
+	 *
+	 * @param bufferSize <span class="en-US">Buffer size</span>
+	 *                   <span class="zh-CN">待写入缓冲区的字节数</span>
+	 * @return <span class="en-US">Whether the bytes fit on the current volume</span>
+	 *         <span class="zh-CN">当前分卷能否容纳指定字节数</span>
+	 * @throws ZipException <span class="en-US">If the requested buffer size is negative</span>
+	 *                      <span class="zh-CN">请求的缓冲区大小为负数时抛出</span>
+	 */
 	private boolean isBufferSizeFitForCurrentSplitFile(final int bufferSize) throws ZipException {
 		if (bufferSize < 0) {
 			throw new ZipException(0x0000001B0056L);
@@ -245,6 +319,14 @@ public class SplitOutputStream extends OutputStream {
 		return currentSplitFileIndex;
 	}
 
+	/**
+	 * <h3 class="en-US">Switch output to the next ZIP volume</h3>
+	 *
+	 * <h3 class="zh-CN">将输出切换到下一个 ZIP 分卷</h3>
+	 *
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
 	private void startNextSplitFile() throws IOException {
 		String splitFile = splitPath();
 
@@ -264,6 +346,14 @@ public class SplitOutputStream extends OutputStream {
 		this.bytesWrittenForThisPart = 0L;
 	}
 
+	/**
+	 * <h3 class="en-US">Resolve the split-volume path</h3>
+	 *
+	 * <h3 class="zh-CN">解析分卷路径</h3>
+	 *
+	 * @return <span class="en-US">Path of the split volume</span>
+	 *         <span class="zh-CN">分卷路径</span>
+	 */
 	private String splitPath() {
 		String folderPath;
 
@@ -280,6 +370,22 @@ public class SplitOutputStream extends OutputStream {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Identify a ZIP header by its signature</h3>
+	 *
+	 * <h3 class="zh-CN">根据签名识别 ZIP 头部</h3>
+	 *
+	 * @param buffer <span class="en-US">Buffer</span>
+	 *               <span class="zh-CN">数据缓冲区</span>
+	 * @param offset <span class="en-US">Offset</span>
+	 *               <span class="zh-CN">缓冲区或数据的字节偏移量</span>
+	 * @param length <span class="en-US">Length</span>
+	 *               <span class="zh-CN">数据长度（字节）</span>
+	 * @return <span class="en-US">Whether the data begins with a recognized header signature</span>
+	 *         <span class="zh-CN">数据是否以可识别的头签名开头</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
 	private boolean isHeaderData(final byte[] buffer, final int offset, final int length) throws IOException {
 		if (buffer == null || length < Integer.BYTES) {
 			return Boolean.FALSE;

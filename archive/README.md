@@ -136,6 +136,7 @@ import org.nervousync.archive.enumerations.zip.AesVendor;
 import org.nervousync.archive.enumerations.zip.PasswordPurpose;
 import org.nervousync.archive.enumerations.zip.StrongAccessMode;
 import org.nervousync.archive.tar.TarOptions;
+import org.nervousync.archive.tar.io.TarArchiveOutputStream;
 import org.nervousync.archive.zip.ZipOptions.SplitType;
 import org.nervousync.archive.options.ArchiveOptions;
 import org.nervousync.archive.options.ExtractOptions;
@@ -145,6 +146,7 @@ import org.nervousync.archive.security.certificate.PKCS12CertificateProvider;
 import org.nervousync.archive.security.password.PasswordCredentials;
 import org.nervousync.archive.security.password.PasswordProvider;
 import org.nervousync.archive.zip.ZipOptions;
+import org.nervousync.archive.zip.io.ZipArchiveOutputStream;
 import org.nervousync.commons.zip.ZipGlobals;
 import org.nervousync.enumerations.zip.Zip64Mode;
 
@@ -336,11 +338,37 @@ The ZIP write pipeline is: original data counting/CRC → optional compression �
 
 The argument to `openStream(long)` is a **packed DOS date/time value**, not epoch milliseconds. Prefer `openStream(ArchiveEntry)` when supplying timestamp attributes.
 
+### Writing a complete archive to an OutputStream
+
+Use these methods with a regular file entry (`EntryType.FILE`) and a caller-owned destination such as an HTTP response body. Set the uncompressed size if known, or leave it at its default of `-1`. The examples create a single ZIP and a gzip-compressed TAR, respectively.
+
+```java
+static void writeZip(OutputStream destination, ArchiveEntry entry, InputStream source) throws Exception {
+	try (var zip = new ZipArchiveOutputStream(destination, ArchiveOptions.newBuilder().build(),
+			ZipOptions.newBuilder().build())) {
+		zip.writeEntry(entry, source);
+		zip.finish();
+	}
+}
+
+static void writeTarGz(OutputStream destination, ArchiveEntry entry, InputStream source) throws Exception {
+	try (var tar = new TarArchiveOutputStream(destination, ArchiveOptions.newBuilder().build(),
+			TarOptions.newBuilder().build(), CompressionFraming.GZIP)) {
+		tar.writeEntry(entry, source);
+		tar.finish();
+	}
+}
+```
+
+To add more files, call `writeEntry` once per file on the same writer before `finish()`. The ZIP writer stages each encoded entry in a temporary file to determine its CRC and sizes before emitting the local header. For a plain TAR, use `CompressionFraming.RAW` in the TAR constructor.
+
+After `finish()` succeeds, the complete archive is available in the destination. The caller owns both the source and destination streams. If output fails, the destination may already contain archive bytes. Start a retry with a fresh destination. Use the file-based API for split volumes.
+
 ## Looking Up and Listing Entries
 
 `ArchiveFile.entry(path)` returns an `Optional<ArchiveEntry>` for lookup by a known archive path. Do not use the old directory index to determine the state of pending changes during creation or editing. Reopen the archive after committing to read its final state.
 
-The session API supports lookup by a known path. It exposes no public entry iterator for either format. Use `extract(...)` to extract the complete archive. ZIP central directory parsing is internal to `ZipAdaptor`.
+`archive.entryList()` returns a detached `List<String>` of indexed paths in ZIP central directory order or TAR member order. It includes explicit directories and repeated names. Sorting or changing the list affects only that copy. Use `entry(path)` to retrieve the metadata selected for a name.
 
 ## Reading and Extraction
 
@@ -427,9 +455,7 @@ static ZipOptions compressionOptions(CompressionAlgorithm algorithm, int level) 
 
 static void createBzip2Zip(Path target, Path source) throws Exception {
 	writeArchive(target, ArchiveOptions.newBuilder().build(),
-			compressionOptions(CompressionAlgorithm.BZIP2, 9), archive -> {
-				archive.addFile("data/payload.bin", source.toString(), "BZip2 payload");
-			});
+			compressionOptions(CompressionAlgorithm.BZIP2, 9), archive -> archive.addFile("data/payload.bin", source.toString(), "BZip2 payload"));
 }
 ```
 
@@ -744,6 +770,8 @@ static void mergeSplitZip(Path sourceVolume, Path target,
 }
 ```
 
+Pass an `OutputStream` to `archive.merge(destination)` to send the merged ZIP directly to a caller-owned stream, such as an HTTP response body. On success, the method flushes the stream and leaves it open. If it fails, the destination may already contain part of the archive. Use a fresh destination when retrying.
+
 The source must be a split archive. Merging can be invoked from a read-only session and preserves the source volumes. Use a separate target path that does not overlap any source volume. The operation rewrites disk numbers, offsets, and end-of-central-directory records; it does not merely concatenate `.z01` files.
 
 Merging copies existing entries' stored data and rebuilds the final directory. Rebuilding a protected central directory requires the corresponding credentials. Entry CRCs, encryption metadata, and Local Header masking semantics must also be preserved. Merging does not replace reading every entry to verify all contents.
@@ -774,10 +802,7 @@ Opening an existing ZIP with `"rw"` selects EDIT mode. Writing a new entry at th
 static void editZip(Path target, Path replacement,
                     ArchiveOptions options, ZipOptions zipOptions) throws Exception {
 	writeArchive(target, options, zipOptions, archive -> {
-		Optional<ArchiveEntry> obsolete = archive.entry("obsolete.txt");
-		if (obsolete.isPresent()) {
-			archive.remove(obsolete.get());
-		}
+		archive.entry("obsolete.txt").ifPresent(archiveEntry -> archive.remove(archiveEntry));
 		archive.addFile("documents/current.txt", replacement.toString(), "替换内容");
 	});
 }
@@ -973,8 +998,8 @@ For callers inspecting structures, diagnosing compatibility issues, or extending
 
 | Type | Purpose |
 |---------------------------------------------------|---------------------------------------------------------|
-| `TarArchiveInputStream` / `TarArchiveOutputStream` | Logical TAR input across volume and compression boundaries, and staged TAR output with explicit publication |
-| `ZipArchiveInputStream` | Seekable archive byte input across volumes; not a ZIP stream that automatically decompresses entries |
+| `TarSplitInputStream` / `TarArchiveOutputStream` | Logical TAR input across volume and compression boundaries, and staged TAR output with explicit publication |
+| `ZipSplitInputStream` | Seekable archive byte input across volumes; not a ZIP stream that automatically decompresses entries |
 | `ZipArchiveOutputStream` | Volume switching, complete-header boundaries, directory statistics, and final volume publication mappings |
 | `LocalFileHeader` / `GeneralFileHeader` | Local and central directory file header models and serialization |
 | `EndCentralDirectoryRecord` | Regular EOCD |

@@ -64,6 +64,18 @@ public final class AesInputStream extends CryptoInputStream<AesCryptoEngine> {
 		this.remaining = storedSize - overheadSize(encryptionInfo.getStrength());
 	}
 
+	/**
+	 * <h3 class="en-US">Calculate the combined salt, verifier and authentication lengths</h3>
+	 *
+	 * <h3 class="zh-CN">计算盐值、密码校验值和认证码的总长度</h3>
+	 *
+	 * @param strength <span class="en-US">Strength</span>
+	 *                 <span class="zh-CN">AES 密钥强度标识</span>
+	 * @return <span class="en-US">Combined AES overhead in bytes</span>
+	 *         <span class="zh-CN">AES 附加数据总字节数</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
 	private static int overheadSize(final int strength) throws IOException {
 		switch (strength) {
 			case ZipGlobals.AES_STRENGTH_128:

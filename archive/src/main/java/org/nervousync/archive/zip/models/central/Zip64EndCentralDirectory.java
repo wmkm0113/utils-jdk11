@@ -406,6 +406,18 @@ public final class Zip64EndCentralDirectory {
 			this.extensibleDataSector = (extensibleDataSector == null) ? new byte[0] : extensibleDataSector.clone();
 		}
 
+		/**
+		 * <h3 class="en-US">Serialize the ZIP directory record</h3>
+		 *
+		 * <h3 class="zh-CN">将 ZIP 目录记录序列化为字节数组</h3>
+		 *
+		 * @param protection <span class="en-US">Protection</span>
+		 *                   <span class="zh-CN">中央目录保护参数</span>
+		 * @return <span class="en-US">Encoded record bytes</span>
+		 *         <span class="zh-CN">编码后的记录字节</span>
+		 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+		 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+		 */
 		public byte[] toByteArray(final Protection protection) throws IOException {
 			if (this.diskNumber < 0L || this.diskNumber > ZipGlobals.ZIP_64_LIMIT
 					|| this.centralDirectoryStartDisk < 0L
@@ -578,7 +590,16 @@ public final class Zip64EndCentralDirectory {
 			this.totalNumberOfDisks = totalNumberOfDisks;
 		}
 
-		public byte[] toByteArray() throws IOException {
+		/**
+		 * <h3 class="en-US">Serialize the ZIP directory record</h3>
+		 *
+		 * <h3 class="zh-CN">将 ZIP 目录记录序列化为字节数组</h3>
+		 *
+		 * @return <span class="en-US">Encoded record bytes</span>
+		 *         <span class="zh-CN">编码后的记录字节</span>
+		 */
+		@Nonnull
+		public byte[] toByteArray() {
 			ByteBuffer buffer = ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN);
 
 			buffer.putInt((int) ZipGlobals.ZIP64ENDCENDIRLOC);

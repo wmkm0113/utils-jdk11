@@ -24,7 +24,15 @@ package org.nervousync.zip.crypto.impl.standard;
  */
 public class StandardCryptoEngine {
 
+	/**
+	 * <span class="en-US">Cipher key material</span>
+	 * <span class="zh-CN">密钥数据</span>
+	 */
 	private final int[] keys = new int[3];
+	/**
+	 * <span class="en-US">Table for CRC updates</span>
+	 * <span class="zh-CN">CRC 更新查找表</span>
+	 */
 	private static final int[] CRC_TABLE = new int[256];
 
 	static {
@@ -84,6 +92,18 @@ public class StandardCryptoEngine {
 		return (byte) ((temp * (temp ^ 1)) >>> 8);
 	}
 
+	/**
+	 * <h3 class="en-US">Update the CRC state with one byte</h3>
+	 *
+	 * <h3 class="zh-CN">用一个字节更新 CRC 状态</h3>
+	 *
+	 * @param currentCrc <span class="en-US">Current CRC</span>
+	 *                   <span class="zh-CN">当前 CRC 状态</span>
+	 * @param b <span class="en-US">Next input byte</span>
+	 *          <span class="zh-CN">下一个输入字节</span>
+	 * @return <span class="en-US">Updated CRC state</span>
+	 *         <span class="zh-CN">更新后的 CRC 状态</span>
+	 */
 	private static int crc32(final int currentCrc, final byte b) {
 		return ((currentCrc >>> 8) ^ CRC_TABLE[(currentCrc ^ b) & 0xFF]);
 	}

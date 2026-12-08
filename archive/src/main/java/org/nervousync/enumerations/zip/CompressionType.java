@@ -25,5 +25,24 @@ package org.nervousync.enumerations.zip;
  * @version $Revision: 1.0.0 $ $Date: Oct 15, 2026 09:37:28 $
  */
 public enum CompressionType {
-	NONE, DEFLATE, BZIP2, LZMA
+	/**
+	 * <span class="en-US">Store without compression</span>
+	 * <span class="zh-CN">不压缩，直接存储</span>
+	 */
+	NONE,
+	/**
+	 * <span class="en-US">DEFLATE compression</span>
+	 * <span class="zh-CN">DEFLATE 压缩</span>
+	 */
+	DEFLATE,
+	/**
+	 * <span class="en-US">BZIP2</span>
+	 * <span class="zh-CN">BZip2 压缩</span>
+	 */
+	BZIP2,
+	/**
+	 * <span class="en-US">LZMA</span>
+	 * <span class="zh-CN">LZMA 压缩</span>
+	 */
+	LZMA
 }

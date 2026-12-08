@@ -115,6 +115,16 @@ public final class StrongEncryptionInfo extends EncryptionInfo {
 		return this.certificateData;
 	}
 
+	/**
+	 * <h3 class="en-US">Encode the Strong Encryption extra field</h3>
+	 *
+	 * <h3 class="zh-CN">编码 Strong Encryption 扩展字段</h3>
+	 *
+	 * @return <span class="en-US">Encoded Strong Encryption extra data</span>
+	 *         <span class="zh-CN">编码后的强加密扩展数据</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
 	public byte[] toExtraData() throws IOException {
 		final int fixedSize = 8;
 

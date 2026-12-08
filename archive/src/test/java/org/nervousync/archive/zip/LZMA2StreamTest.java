@@ -28,8 +28,8 @@ import static org.junit.jupiter.api.Assertions.*;
 final class LZMA2StreamTest {
 
     /**
-     * <h4 class="en-US">Decode the independent preset-6 fixture.</h4>
-     * <h4 class="zh-CN">解码独立生成的 preset-6 固定样本。</h4>
+     * <h3 class="en-US">Decode the independent preset-6 fixture.</h3>
+     * <h3 class="zh-CN">解码独立生成的 preset-6 固定样本。</h3>
      */
     @Test
     void readsIndependentRawLzma2() throws Exception {

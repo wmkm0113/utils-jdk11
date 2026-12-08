@@ -256,6 +256,16 @@ public final class EndCentralDirectoryRecord {
 		this.dataLength = dataLength;
 	}
 
+	/**
+	 * <h3 class="en-US">Serialize the ZIP directory record</h3>
+	 *
+	 * <h3 class="zh-CN">将 ZIP 目录记录序列化为字节数组</h3>
+	 *
+	 * @return <span class="en-US">Encoded record bytes</span>
+	 *         <span class="zh-CN">编码后的记录字节</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
 	public byte[] toByteArray() throws IOException {
 		if (this.diskNumber < 0 || this.diskNumber > ZipGlobals.ZIP_16_LIMIT
 				|| this.centralDirectoryStartDisk < 0

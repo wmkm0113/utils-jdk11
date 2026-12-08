@@ -111,6 +111,32 @@ final class ZipArchiveOutputStreamWriteTest {
 		}
 	}
 
+	@Test
+	void writesSingleVolumeToCallerStream() throws Exception {
+		var destination = new ByteArrayOutputStream() {
+			@Override
+			public void close() {
+				fail("ZIP writer closed the caller's stream");
+			}
+		};
+
+		try (var zip = new ZipArchiveOutputStream(destination, ZipOptions.newBuilder().build())) {
+			zip.write(1);
+			zip.write(new byte[]{9, 2, 3, 9}, 1, 2);
+
+			assertEquals(3L, zip.offset());
+			assertEquals(3L, zip.getTotalSize());
+			assertEquals(0L, zip.diskNumber());
+			assertEquals(1L, zip.diskCount());
+
+			zip.finish();
+			assertArrayEquals(new byte[]{1, 2, 3}, destination.toByteArray());
+			zip.finish();
+		}
+
+		assertArrayEquals(new byte[]{1, 2, 3}, destination.toByteArray());
+	}
+
 	private static Path sourceFor(final Map<Path, Path> files, final Path target) {
 		return files.entrySet().stream().filter(entry -> entry.getValue().equals(target))
 				.map(Map.Entry::getKey).findFirst().orElseThrow();

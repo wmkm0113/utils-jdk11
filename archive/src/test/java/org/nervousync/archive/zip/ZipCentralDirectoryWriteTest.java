@@ -17,23 +17,33 @@
 
 package org.nervousync.archive.zip;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.nervousync.archive.ArchiveEntry;
 import org.nervousync.archive.ArchiveFile;
 import org.nervousync.archive.data.LocalDataFile;
+import org.nervousync.archive.enumerations.EntryType;
+import org.nervousync.archive.enumerations.zip.PasswordPurpose;
+import org.nervousync.archive.options.ArchiveOptions;
+import org.nervousync.archive.security.password.PasswordRequest;
+import org.nervousync.archive.zip.io.ZipArchiveOutputStream;
 import org.nervousync.commons.zip.ZipGlobals;
 import org.nervousync.enumerations.zip.Zip64Mode;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Base64;
-import java.util.Map;
+import java.util.*;
 import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.nervousync.archive.zip.ZipWriteTestSupport.*;
 
 final class ZipCentralDirectoryWriteTest {
@@ -49,7 +59,7 @@ final class ZipCentralDirectoryWriteTest {
 	@ParameterizedTest(name = "{0}, central directory {1}")
 	@MethodSource("protectedLayouts")
 	void readsCentralDirectoryWrittenWithSelectedProtection(final Layout layout,
-	                                                       final Protection protection) throws Exception {
+	                                                        final Protection protection) throws Exception {
 		Path target = this.directory.resolve("protected.zip");
 		ZipOptions options = protectedOptions(layout, Zip64Mode.AUTO, protection);
 		byte[] bytes = payload(120017);
@@ -102,5 +112,59 @@ final class ZipCentralDirectoryWriteTest {
 			writeEntry(archive, "entry", bytes);
 		}
 		assertContent(target, options, Map.of("entry", bytes));
+	}
+
+	@ParameterizedTest
+	@EnumSource(Protection.class)
+	void readsProtectedDirectoryWrittenToCallerStream(final Protection protection) throws Exception {
+		ZipOptions options = protectedOptions(Layout.SINGLE, Zip64Mode.AUTO, protection);
+		byte[] content = payload(8193);
+		var entry = ArchiveEntry.newBuilder().entryPath("docs/report.bin").entryType(EntryType.FILE)
+				.uncompressedSize(content.length).build();
+		var destination = new ByteArrayOutputStream();
+		try (var writer = new ZipArchiveOutputStream(destination, archiveOptions(), options)) {
+			writer.writeEntry(entry, new ByteArrayInputStream(content));
+			writer.finish();
+			Path target = Files.write(this.directory.resolve("protected-stream.zip"), destination.toByteArray());
+			var metadata = ZipMergeTestSupport.readProtection(target, options);
+			assertNotNull(metadata);
+			assertEquals(protection == Protection.COMPRESS || protection == Protection.ALL, metadata.compressed());
+			assertEquals(protection == Protection.ENCRYPT || protection == Protection.ALL, metadata.encrypted());
+			assertEquals(protection == Protection.HASH || protection == Protection.ALL, metadata.hashed());
+			assertContent(target, options, Map.of(entry.getEntryPath(), content));
+		}
+	}
+
+	@Test
+	void missingDirectoryPasswordStopsFinishOnCallerStream() throws Exception {
+		ZipOptions zipOptions = protectedOptions(Layout.SINGLE, Zip64Mode.AUTO, Protection.ENCRYPT);
+		List<PasswordRequest> requests = new ArrayList<>();
+		ArchiveOptions options = ArchiveOptions.newBuilder().passwordProvider(request -> {
+			requests.add(request);
+			return Optional.empty();
+		}).build();
+		var destination = new ByteArrayOutputStream() {
+			@Override
+			public void close() {
+				fail("ZIP writer closed the caller's stream");
+			}
+		};
+		var entry = ArchiveEntry.newBuilder().entryPath("file.bin").entryType(EntryType.FILE)
+				.uncompressedSize(1).build();
+		byte[] beforeFinish;
+		try (var writer = new ZipArchiveOutputStream(destination, options, zipOptions)) {
+			writer.writeEntry(entry, new ByteArrayInputStream(new byte[]{1}));
+			beforeFinish = destination.toByteArray();
+			assertTrue(beforeFinish.length > 0);
+			assertTrue(requests.isEmpty());
+			assertThrows(IOException.class, writer::finish);
+			assertThrows(IOException.class, writer::finish);
+		}
+		assertEquals(1, requests.size());
+		PasswordRequest request = requests.get(0);
+		assertEquals(PasswordPurpose.WRITE_HEADER, request.getPurpose());
+		assertEquals("", request.getArchivePath());
+		assertEquals("", request.getEntryPath());
+		assertArrayEquals(beforeFinish, destination.toByteArray());
 	}
 }

@@ -20,7 +20,7 @@ package org.nervousync.archive.tar.resource;
 import jakarta.annotation.Nonnull;
 import org.nervousync.archive.ArchiveEntry;
 import org.nervousync.archive.ArchiveFile;
-import org.nervousync.archive.core.DataFile;
+import org.nervousync.archive.DataFile;
 import org.nervousync.archive.core.ResourceReader;
 import org.nervousync.archive.enumerations.CompressionFraming;
 import org.nervousync.archive.enumerations.EntryType;
@@ -28,7 +28,7 @@ import org.nervousync.archive.enumerations.OverrideMode;
 import org.nervousync.archive.options.ExtractOptions;
 import org.nervousync.archive.tar.TarAdaptor;
 import org.nervousync.archive.tar.TarOptions;
-import org.nervousync.archive.tar.io.TarArchiveInputStream;
+import org.nervousync.archive.tar.io.TarSplitInputStream;
 import org.nervousync.archive.zip.io.BoundedInputStream;
 import org.nervousync.commons.Globals;
 
@@ -147,9 +147,11 @@ public final class TarEntryResourceReader implements ResourceReader {
 		}
 		try {
 			FileInputStream fileStream =
-					(framing == CompressionFraming.RAW && !options.isSplitArchive()) ? dataFile.inputStream() : null;
+					(this.framing == CompressionFraming.RAW && !this.options.isSplitArchive())
+							? this.dataFile.inputStream()
+							: null;
 			if (fileStream != null) {
-				this.openedStream = new TarArchiveInputStream(this.dataFile.filePath(), fileStream);
+				this.openedStream = new TarSplitInputStream(this.dataFile.filePath(), fileStream);
 				FileChannel channel = fileStream.getChannel();
 				if (this.offset > channel.size()) {
 					throw new EOFException("TAR entry offset is past end of file");
@@ -162,7 +164,7 @@ public final class TarEntryResourceReader implements ResourceReader {
 				} else {
 					volumePaths = this.volumePaths;
 				}
-				this.openedStream = new TarArchiveInputStream(this.dataFile, this.framing, this.options, this.charset, volumePaths);
+				this.openedStream = new TarSplitInputStream(this.dataFile, this.framing, this.options, this.charset, volumePaths);
 				TarAdaptor.discardFully(this.openedStream, this.offset, new byte[Globals.DEFAULT_BUFFER_SIZE]);
 			}
 			return new BoundedInputStream(this.openedStream, this.metadata.getUncompressedSize(), true);

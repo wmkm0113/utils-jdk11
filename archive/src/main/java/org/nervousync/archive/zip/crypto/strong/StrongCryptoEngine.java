@@ -79,14 +79,14 @@ public final class StrongCryptoEngine extends CryptoEngine {
 	 * <h3 class="en-US">Constructor method for the zip strong crypto engine</h3>
 	 * <h3 class="zh-CN">Zip 的强加密解密引擎的构造方法</h3>
 	 *
-	 * @param mode           <span class="en-US">Crypto mode</span>
-	 *                       <span class="zh-CN">加密解密模式</span>
-	 * @param cipher         <span class="en-US">Cipher instance object</span>
-	 *                       <span class="zh-CN">加密解密器</span>
-	 * @param adaptor        <span class="en-US">Decryptor instance object</span>
-	 *                       <span class="zh-CN">解密器实例对象</span>
-	 * @param sessionKey     <span class="en-US">Session key</span>
-	 *                       <span class="zh-CN">会话密钥</span>
+	 * @param mode       <span class="en-US">Crypto mode</span>
+	 *                   <span class="zh-CN">加密解密模式</span>
+	 * @param cipher     <span class="en-US">Cipher instance object</span>
+	 *                   <span class="zh-CN">加密解密器</span>
+	 * @param adaptor    <span class="en-US">Decryptor instance object</span>
+	 *                   <span class="zh-CN">解密器实例对象</span>
+	 * @param sessionKey <span class="en-US">Session key</span>
+	 *                   <span class="zh-CN">会话密钥</span>
 	 */
 	public StrongCryptoEngine(final CryptoMode mode, final EncryptionProvider cipher, final CryptoAdaptor adaptor,
 	                          @Nonnull final byte[] sessionKey) {
@@ -148,13 +148,11 @@ public final class StrongCryptoEngine extends CryptoEngine {
 	}
 
 	/**
-	 * <h3 class="en-US">Encrypt data</h3>
-	 * <h3 class="zh-CN">加密数据</h3>
+	 * <h3 class="en-US">Decrypt descriptor chunk</h3>
+	 * <h3 class="zh-CN">解密数据块</h3>
 	 *
-	 * @param buffer <span class="en-US">Buffer</span>
+	 * @param input  <span class="en-US">Buffer</span>
 	 *               <span class="zh-CN">缓冲区</span>
-	 * @param offset <span class="en-US">Offset value</span>
-	 *               <span class="zh-CN">偏移值</span>
 	 * @param length <span class="en-US">Data length</span>
 	 *               <span class="zh-CN">数据长度</span>
 	 * @return <span class="en-US">Encrypted data</span>
@@ -162,6 +160,49 @@ public final class StrongCryptoEngine extends CryptoEngine {
 	 * @throws IOException <span class="en-US">Data length invalid</span>
 	 *                     <span class="zh-CN">数据长度非法</span>
 	 */
+	@Nonnull
+	public byte[] decryptDescriptorChunk(final byte[] input, final int length) throws IOException {
+		if (this.closed || this.finished || this.getMode() != CryptoMode.DECRYPT) {
+			throw new IOException("Inactive Strong descriptor decryptor");
+		}
+		byte[] result = this.adaptor.update(input, 0, length);
+		if (result.length != length) {
+			throw this.invalidData();
+		}
+		return result;
+	}
+
+	/**
+	 * <h3 class="en-US">Finalize the Strong Encryption cipher at the descriptor boundary</h3>
+	 *
+	 * <h3 class="zh-CN">在描述符边界结束 Strong Encryption 解密</h3>
+	 *
+	 * @throws IOException <span class="en-US">If the cipher produces unexpected final bytes</span>
+	 *                     <span class="zh-CN">密码引擎结束时产生意外字节时抛出</span>
+	 */
+	public void finishDescriptorCipher() throws IOException {
+		if (this.adaptor.finish().length != 0) {
+			throw this.invalidData();
+		}
+		this.finished = true;
+	}
+
+	/**
+	 * <h3 class="en-US">Encrypt the specified payload range</h3>
+	 * <h3 class="zh-CN">加密指定范围的正文</h3>
+	 *
+	 * @param buffer <span class="en-US">Buffer</span>
+	 *               <span class="zh-CN">数据缓冲区</span>
+	 * @param offset <span class="en-US">Offset</span>
+	 *               <span class="zh-CN">缓冲区或数据的字节偏移量</span>
+	 * @param length <span class="en-US">Length</span>
+	 *               <span class="zh-CN">数据长度（字节）</span>
+	 * @return <span class="en-US">Encrypted output produced for the input range</span>
+	 * <span class="zh-CN">从指定输入范围生成的密文</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
+	@Nonnull
 	private byte[] encrypt(@Nonnull final byte[] buffer, final int offset, final int length) throws IOException {
 		long nextLength = Math.addExact(this.inputLength, length);
 		if (this.expectedLength != Globals.DEFAULT_VALUE_LONG && nextLength > this.expectedLength) {
@@ -317,6 +358,18 @@ public final class StrongCryptoEngine extends CryptoEngine {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Retain the final block for padding verification</h3>
+	 *
+	 * <h3 class="zh-CN">保留末块以供校验填充</h3>
+	 *
+	 * @param decrypted <span class="en-US">Decrypted</span>
+	 *                  <span class="zh-CN">已解密的字节</span>
+	 * @return <span class="en-US">Bytes available before the retained block</span>
+	 * <span class="zh-CN">保留末块之前可输出的字节</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
 	private byte[] holdLastBlock(final byte[] decrypted) throws IOException {
 		byte[] complete = null;
 
@@ -357,6 +410,18 @@ public final class StrongCryptoEngine extends CryptoEngine {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Verify the final block padding and return the unpadded data</h3>
+	 *
+	 * <h3 class="zh-CN">校验末块填充并返回去除填充的数据</h3>
+	 *
+	 * @param complete <span class="en-US">Complete</span>
+	 *                 <span class="zh-CN">待检查填充的完整字节数组</span>
+	 * @return <span class="en-US">Plaintext without the trailing padding</span>
+	 * <span class="zh-CN">去除末尾填充后的明文</span>
+	 * @throws IOException <span class="en-US">If the decrypted block has invalid padding</span>
+	 *                     <span class="zh-CN">解密后的分组填充无效时抛出</span>
+	 */
 	private byte[] removeAndValidatePadding(final byte[] complete) throws IOException {
 		if (complete == null || complete.length == 0 || complete.length % this.cipher.blockSize() != 0) {
 			throw this.invalidData();
@@ -377,6 +442,18 @@ public final class StrongCryptoEngine extends CryptoEngine {
 		return Arrays.copyOf(complete, plainLength);
 	}
 
+	/**
+	 * <h3 class="en-US">Replace the retained cipher block</h3>
+	 *
+	 * <h3 class="zh-CN">替换保留的密码块</h3>
+	 *
+	 * @param source <span class="en-US">Source</span>
+	 *               <span class="zh-CN">输入源</span>
+	 * @param offset <span class="en-US">Offset</span>
+	 *               <span class="zh-CN">缓冲区或数据的字节偏移量</span>
+	 * @param length <span class="en-US">Length</span>
+	 *               <span class="zh-CN">数据长度（字节）</span>
+	 */
 	private void replacePendingBlock(final byte[] source, final int offset, final int length) {
 		this.clearPendingBlock();
 		if (length == 0) {
@@ -385,6 +462,11 @@ public final class StrongCryptoEngine extends CryptoEngine {
 		this.pendingBlock = Arrays.copyOfRange(source, offset, offset + length);
 	}
 
+	/**
+	 * <h3 class="en-US">Erase the retained cipher block</h3>
+	 *
+	 * <h3 class="zh-CN">清除保留的密码块</h3>
+	 */
 	private void clearPendingBlock() {
 		RawUtils.clear(this.pendingBlock);
 		this.pendingBlock = CryptoEngine.EMPTY_BYTES.clone();
@@ -401,11 +483,21 @@ public final class StrongCryptoEngine extends CryptoEngine {
 		return new ArchiveException(0x0000001A001FL);
 	}
 
+	/**
+	 * <h3 class="en-US">Erase the session key</h3>
+	 *
+	 * <h3 class="zh-CN">清除会话密钥</h3>
+	 */
 	private void clearSessionKey() {
 		RawUtils.clear(this.sessionKey);
 		this.sessionKey = CryptoEngine.EMPTY_BYTES.clone();
 	}
 
+	/**
+	 * <h3 class="en-US">Erase the retained block and session key</h3>
+	 *
+	 * <h3 class="zh-CN">清除保留的密码块和会话密钥</h3>
+	 */
 	private void destroySensitiveState() {
 		this.clearPendingBlock();
 		this.clearSessionKey();

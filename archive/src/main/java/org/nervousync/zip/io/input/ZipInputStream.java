@@ -31,7 +31,15 @@ import java.util.zip.CRC32;
  */
 public class ZipInputStream extends InputStream {
 
+	/**
+	 * <span class="en-US">CRC</span>
+	 * <span class="zh-CN">CRC 校验状态</span>
+	 */
 	private final CRC32 crc;
+	/**
+	 * <span class="en-US">Input stream</span>
+	 * <span class="zh-CN">输入数据流</span>
+	 */
 	private final InputStream inputStream;
 
 	/**

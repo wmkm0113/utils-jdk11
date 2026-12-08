@@ -74,7 +74,7 @@ class TarTrailingSlashCompatibilityTest {
 		Path extracted = directory.resolve("out-" + format + "-" + type);
 		try (var source = new LocalDataFile(archive.toString(), "r");
 		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().strict(true).build(),
-				     TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+				     TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 			var folder = adaptor.entry("folder/").orElseThrow();
 			assertEquals(EntryType.DIRECTORY, folder.getEntryType());
 			assertTrue(adaptor.openReader(folder).isEmpty());
@@ -106,7 +106,7 @@ class TarTrailingSlashCompatibilityTest {
 		Path extracted = directory.resolve("pax-out");
 		try (var source = new LocalDataFile(archive.toString(), "r");
 		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().strict(true).build(),
-				     TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+				     TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 			var folder = adaptor.entry("folder/").orElseThrow();
 			assertEquals(EntryType.DIRECTORY, folder.getEntryType());
 			assertTrue(adaptor.openReader(folder).isEmpty());
@@ -136,7 +136,7 @@ class TarTrailingSlashCompatibilityTest {
 		Path extracted = directory.resolve("pax-file-out");
 		try (var source = new LocalDataFile(archive.toString(), "r");
 		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().strict(true).build(),
-				     TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+				     TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 			assertTrue(adaptor.entry("placeholder/").isEmpty());
 			var renamed = adaptor.entry("renamed").orElseThrow();
 			assertEquals(EntryType.FILE, renamed.getEntryType());

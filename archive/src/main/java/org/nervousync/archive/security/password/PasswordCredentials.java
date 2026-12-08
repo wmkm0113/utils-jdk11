@@ -154,6 +154,11 @@ public final class PasswordCredentials extends SecurityCredentials implements De
 		this.destroyed = Boolean.TRUE;
 	}
 
+	/**
+	 * <h3 class="en-US">Check that the credentials are still available</h3>
+	 *
+	 * <h3 class="zh-CN">检查凭据是否仍可使用</h3>
+	 */
 	private void ensureAvailable() {
 		if (this.destroyed) {
 			throw new IllegalStateException("Password credentials has been destroyed");

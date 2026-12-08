@@ -16,6 +16,11 @@
  */
 package org.nervousync.commons.zip;
 
+/**
+ * <h2 class="en-US">ZIP format constants</h2>
+ *
+ * <h2 class="zh-CN">ZIP 格式常量</h2>
+ */
 public final class ZipGlobals {
 
 	/*
@@ -435,6 +440,11 @@ public final class ZipGlobals {
 	 */
 	public static final String DEFAULT_ZIP_ENTRY_SEPARATOR = ":" + DEFAULT_ZIP_PAGE_SEPARATOR;
 
+	/**
+	 * <h3 class="en-US">Prevent instantiation of the ZIP constants class</h3>
+	 *
+	 * <h3 class="zh-CN">禁止实例化 ZIP 常量类</h3>
+	 */
 	private ZipGlobals() {
 	}
 }

@@ -32,8 +32,20 @@ import java.nio.charset.StandardCharsets;
  */
 public final class AESEngine {
 
+	/**
+	 * <span class="en-US">Rounds</span>
+	 * <span class="zh-CN">AES 轮数</span>
+	 */
 	private int rounds;
+	/**
+	 * <span class="en-US">Working keys</span>
+	 * <span class="zh-CN">展开的 AES 轮密钥</span>
+	 */
 	private int[][] workingKeys = null;
+	/**
+	 * <span class="en-US">{@code C0} — First AES state word; {@code C1} — Second AES state word; {@code C2} — Third AES state word; {@code C3} — Fourth AES state word</span>
+	 * <span class="zh-CN">{@code C0} — AES 分组状态的第一个字；{@code C1} — AES 分组状态的第二个字；{@code C2} — AES 分组状态的第三个字；{@code C3} — AES 分组状态的第四个字</span>
+	 */
 	private int C0, C1, C2, C3;
 
 	/**
@@ -90,6 +102,14 @@ public final class AESEngine {
 		HeaderOperator.writeShort((short) aesExtraDataRecord.getCompressionMethod(), headerBytes);
 	}
 
+	/**
+	 * <h3 class="en-US">Load the AES block into the round state</h3>
+	 *
+	 * <h3 class="zh-CN">将 AES 分组载入轮状态</h3>
+	 *
+	 * @param bytes <span class="en-US">Bytes</span>
+	 *              <span class="zh-CN">字节数组</span>
+	 */
 	private void stateIn(final byte[] bytes) {
 		int index = 0;
 
@@ -114,6 +134,11 @@ public final class AESEngine {
 		this.C3 |= bytes[index] << 24;
 	}
 
+	/**
+	 * <h3 class="en-US">Apply AES encryption rounds to the current block</h3>
+	 *
+	 * <h3 class="zh-CN">对当前分组执行 AES 加密轮运算</h3>
+	 */
 	private void encryptBlock() {
 		int r = 1;
 
@@ -136,6 +161,16 @@ public final class AESEngine {
 		this.calcBySubWord(calcBlock, r);
 	}
 
+	/**
+	 * <h3 class="en-US">Apply the AES substitution step with the round key</h3>
+	 *
+	 * <h3 class="zh-CN">使用轮密钥执行 AES 字节代换步骤</h3>
+	 *
+	 * @param calcBlock <span class="en-US">Calc block</span>
+	 *                  <span class="zh-CN">AES 轮运算状态</span>
+	 * @param indexKey <span class="en-US">Round key index</span>
+	 *                 <span class="zh-CN">轮密钥索引</span>
+	 */
 	private void calcBySubWord(final int[] calcBlock, final int indexKey) {
 		this.C0 = (SUB_WORD_TABLE[calcBlock[0] & 255] & 255) ^ ((SUB_WORD_TABLE[(calcBlock[1] >> 8) & 255] & 255) << 8)
 				^ ((SUB_WORD_TABLE[(calcBlock[2] >> 16) & 255] & 255) << 16) ^ (SUB_WORD_TABLE[(calcBlock[3] >> 24) & 255] << 24)
@@ -151,6 +186,16 @@ public final class AESEngine {
 				^ this.workingKeys[indexKey][3];
 	}
 
+	/**
+	 * <h3 class="en-US">Calculate the AES round words</h3>
+	 *
+	 * <h3 class="zh-CN">计算 AES 轮状态字</h3>
+	 *
+	 * @param r <span class="en-US">AES round index</span>
+	 *          <span class="zh-CN">AES 轮编号</span>
+	 * @return <span class="en-US">Calculated round words</span>
+	 *         <span class="zh-CN">计算得到的轮状态字</span>
+	 */
 	private int[] calcBlock(final int r) {
 		return new int[]{
 				T0[this.C0 & 255] ^ shift(T0[(this.C1 >> 8) & 255], 24) ^ shift(T0[(this.C2 >> 16) & 255], 16)
@@ -163,6 +208,16 @@ public final class AESEngine {
 						^ shift(T0[(this.C2 >> 24) & 255], 8) ^ this.workingKeys[r][3]};
 	}
 
+	/**
+	 * <h3 class="en-US">Update AES state using the round lookup table</h3>
+	 *
+	 * <h3 class="zh-CN">使用轮查找表更新 AES 状态</h3>
+	 *
+	 * @param calcBlock <span class="en-US">Calc block</span>
+	 *                  <span class="zh-CN">AES 轮运算状态</span>
+	 * @param indexKey <span class="en-US">Round key index</span>
+	 *                 <span class="zh-CN">轮密钥索引</span>
+	 */
 	private void calcByT0(final int[] calcBlock, final int indexKey) {
 		this.C0 = T0[calcBlock[0] & 255] ^ shift(T0[(calcBlock[1] >> 8) & 255], 24) ^ shift(T0[(calcBlock[2] >> 16) & 255], 16)
 				^ shift(T0[(calcBlock[3] >> 24) & 255], 8) ^ this.workingKeys[indexKey][0];
@@ -174,6 +229,14 @@ public final class AESEngine {
 				^ shift(T0[(calcBlock[2] >> 24) & 255], 8) ^ this.workingKeys[indexKey][3];
 	}
 
+	/**
+	 * <h3 class="en-US">Write the AES round state to the output block</h3>
+	 *
+	 * <h3 class="zh-CN">将 AES 轮状态写入输出分组</h3>
+	 *
+	 * @param bytes <span class="en-US">Bytes</span>
+	 *              <span class="zh-CN">字节数组</span>
+	 */
 	private void stateOut(final byte[] bytes) {
 		int index = 0;
 
@@ -198,6 +261,16 @@ public final class AESEngine {
 		bytes[index] = (byte) (this.C3 >> 24);
 	}
 
+	/**
+	 * <h3 class="en-US">Expand the AES key into round keys</h3>
+	 *
+	 * <h3 class="zh-CN">将 AES 密钥扩展为轮密钥</h3>
+	 *
+	 * @param keys <span class="en-US">Cipher key material</span>
+	 *             <span class="zh-CN">密钥数据</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void generateWorkingKeys(final byte[] keys) throws ZipException {
 		int kc = keys.length / 4;
 		if (((kc != 4) && (kc != 6) && (kc != 8)) || ((kc * 4) != keys.length)) {
@@ -228,15 +301,41 @@ public final class AESEngine {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Rotate an AES word by the specified bit count</h3>
+	 *
+	 * <h3 class="zh-CN">按指定位数循环移位 AES 状态字</h3>
+	 *
+	 * @param r <span class="en-US">Word to rotate</span>
+	 *          <span class="zh-CN">待循环移位的字</span>
+	 * @param shift <span class="en-US">Shift</span>
+	 *              <span class="zh-CN">移位位数</span>
+	 * @return <span class="en-US">Rotated word</span>
+	 *         <span class="zh-CN">循环移位后的字</span>
+	 */
 	private int shift(final int r, final int shift) {
 		return (r >>> shift) | (r << -shift);
 	}
 
+	/**
+	 * <h3 class="en-US">Apply the AES S-box to each byte of a word</h3>
+	 *
+	 * <h3 class="zh-CN">对状态字的每个字节应用 AES S 盒</h3>
+	 *
+	 * @param value <span class="en-US">Value</span>
+	 *              <span class="zh-CN">待处理值</span>
+	 * @return <span class="en-US">Substituted word</span>
+	 *         <span class="zh-CN">代换后的字</span>
+	 */
 	private int subWord(final int value) {
 		return (SUB_WORD_TABLE[value & 255] & 255 | ((SUB_WORD_TABLE[(value >> 8) & 255] & 255) << 8)
 				| ((SUB_WORD_TABLE[(value >> 16) & 255] & 255) << 16) | SUB_WORD_TABLE[(value >> 24) & 255] << 24);
 	}
 
+	/**
+	 * <span class="en-US">Sub word table</span>
+	 * <span class="zh-CN">AES 字节代换表</span>
+	 */
 	private static final byte[] SUB_WORD_TABLE = {
 			(byte) 99, (byte) 124, (byte) 119, (byte) 123, (byte) 242, (byte) 107, (byte) 111, (byte) 197,
 			(byte) 48, (byte) 1, (byte) 103, (byte) 43, (byte) 254, (byte) 215, (byte) 171, (byte) 118,
@@ -272,11 +371,19 @@ public final class AESEngine {
 			(byte) 65, (byte) 153, (byte) 45, (byte) 15, (byte) 176, (byte) 84, (byte) 187, (byte) 22,
 	};
 
+	/**
+	 * <span class="en-US">AES key expansion round constants</span>
+	 * <span class="zh-CN">AES 密钥扩展轮常量</span>
+	 */
 	private static final int[] R_CON = {
 			0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36, 0x6c, 0xd8, 0xab, 0x4d, 0x9a,
 			0x2f, 0x5e, 0xbc, 0x63, 0xc6, 0x97, 0x35, 0x6a, 0xd4, 0xb3, 0x7d, 0xfa, 0xef, 0xc5, 0x91
 	};
 
+	/**
+	 * <span class="en-US">AES round transformation table</span>
+	 * <span class="zh-CN">AES 轮变换查找表</span>
+	 */
 	private static final int[] T0 = {
 			0xa56363c6, 0x847c7cf8, 0x997777ee, 0x8d7b7bf6, 0x0df2f2ff, 0xbd6b6bd6, 0xb16f6fde, 0x54c5c591,
 			0x50303060, 0x03010102, 0xa96767ce, 0x7d2b2b56, 0x19fefee7, 0x62d7d7b5, 0xe6abab4d, 0x9a7676ec,

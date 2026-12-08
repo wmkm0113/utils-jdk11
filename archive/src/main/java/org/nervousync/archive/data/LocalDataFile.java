@@ -18,19 +18,15 @@
 package org.nervousync.archive.data;
 
 import jakarta.annotation.Nonnull;
-import org.nervousync.archive.core.DataFile;
-import org.nervousync.archive.enumerations.OpenMode;
+import org.nervousync.archive.DataFile;
 import org.nervousync.commons.Globals;
+import org.nervousync.enumerations.archive.OpenMode;
 import org.nervousync.utils.commons.FileUtils;
 import org.nervousync.utils.commons.StringUtils;
 
 import java.io.*;
-import java.nio.file.DirectoryIteratorException;
-import java.nio.file.DirectoryStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
+import java.nio.file.*;
+import java.util.*;
 import java.util.regex.Pattern;
 
 /**
@@ -99,6 +95,7 @@ public final class LocalDataFile extends RandomAccessFile implements DataFile {
 	}
 
 	@Override
+	@Nonnull
 	public FileInputStream inputStream() throws IOException {
 		return new FileInputStream(this.filePath);
 	}
@@ -145,6 +142,76 @@ public final class LocalDataFile extends RandomAccessFile implements DataFile {
 	@Nonnull
 	public DataFile newFile(final String filePath, final String mode) throws IOException {
 		return new LocalDataFile(filePath, StringUtils.isEmpty(mode) ? this.currentMode() : mode);
+	}
+
+	@Override
+	public void publishArchive(final Path staged, final String destination, final boolean replace) throws IOException {
+		Path target = Path.of(destination);
+		if (replace) {
+			Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+		} else {
+			if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+				throw new FileAlreadyExistsException(target.toString());
+			}
+			Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE);
+		}
+	}
+
+	@Override
+	public void publishArchiveSet(final Map<Path, String> stagedVolumes, final List<String> originalVolumes,
+	                              final Path backupDirectory) throws IOException {
+		Files.createDirectories(backupDirectory);
+
+		Set<Path> originals = new HashSet<>();
+		for (String original : originalVolumes) {
+			originals.add(Path.of(original).toAbsolutePath().normalize());
+		}
+
+		for (String destination : stagedVolumes.values()) {
+			Path target = Path.of(destination).toAbsolutePath().normalize();
+			if (Files.exists(target, LinkOption.NOFOLLOW_LINKS) && !originals.contains(target)) {
+				throw new FileAlreadyExistsException(target.toString());
+			}
+		}
+
+		Map<Path, Path> backups = new LinkedHashMap<>();
+		List<Path> installed = new ArrayList<>();
+
+		try {
+			for (Path original : originals) {
+				if (!Files.exists(original, LinkOption.NOFOLLOW_LINKS)) {
+					continue;
+				}
+
+				Path backup = backupDirectory.resolve(original.getFileName());
+				Files.move(original, backup);
+				backups.put(original, backup);
+			}
+
+			for (Map.Entry<Path, String> file : stagedVolumes.entrySet()) {
+				Path destination = Path.of(file.getValue()).toAbsolutePath().normalize();
+				Files.move(file.getKey(), destination);
+				installed.add(destination);
+			}
+		} catch (IOException | RuntimeException failure) {
+			for (int index = installed.size() - 1; index >= 0; index--) {
+				try {
+					Files.deleteIfExists(installed.get(index));
+				} catch (IOException | RuntimeException cleanupFailure) {
+					failure.addSuppressed(cleanupFailure);
+				}
+			}
+
+			for (Map.Entry<Path, Path> backup : backups.entrySet()) {
+				try {
+					Files.move(backup.getValue(), backup.getKey(), StandardCopyOption.REPLACE_EXISTING);
+				} catch (IOException | RuntimeException restoreFailure) {
+					failure.addSuppressed(restoreFailure);
+				}
+			}
+
+			throw failure;
+		}
 	}
 
 	/**

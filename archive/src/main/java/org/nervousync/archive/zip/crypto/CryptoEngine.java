@@ -33,6 +33,10 @@ import java.util.Objects;
  */
 public abstract class CryptoEngine implements Closeable {
 
+	/**
+	 * <span class="en-US">Empty bytes</span>
+	 * <span class="zh-CN">共享的空字节数组</span>
+	 */
 	protected static final byte[] EMPTY_BYTES = new byte[0];
 
 	/**

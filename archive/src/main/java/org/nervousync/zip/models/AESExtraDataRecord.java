@@ -26,11 +26,35 @@ import org.nervousync.commons.Globals;
  */
 public final class AESExtraDataRecord {
 
+	/**
+	 * <span class="en-US">Signature</span>
+	 * <span class="zh-CN">ZIP 记录签名</span>
+	 */
 	private long signature;
+	/**
+	 * <span class="en-US">Data length in bytes</span>
+	 * <span class="zh-CN">数据长度（字节）</span>
+	 */
 	private int dataSize;
+	/**
+	 * <span class="en-US">Version number</span>
+	 * <span class="zh-CN">AES 格式版本号</span>
+	 */
 	private int versionNumber;
+	/**
+	 * <span class="en-US">Vendor id</span>
+	 * <span class="zh-CN">AES 格式供应商标识</span>
+	 */
 	private String vendorID;
+	/**
+	 * <span class="en-US">AES strength</span>
+	 * <span class="zh-CN">AES 密钥强度标识</span>
+	 */
 	private int aesStrength;
+	/**
+	 * <span class="en-US">Compression method</span>
+	 * <span class="zh-CN">ZIP 压缩方法</span>
+	 */
 	private int compressionMethod;
 
 	/**

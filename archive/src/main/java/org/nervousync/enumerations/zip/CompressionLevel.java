@@ -25,5 +25,29 @@ package org.nervousync.enumerations.zip;
  * @version $Revision: 1.0.0 $ $Date: Oct 15, 2026 09:37:28 $
  */
 public enum CompressionLevel {
-	FASTEST, FAST, NORMAL, MAXIMUM, ULTRA
+	/**
+	 * <span class="en-US">Fastest</span>
+	 * <span class="zh-CN">以最快速度压缩</span>
+	 */
+	FASTEST,
+	/**
+	 * <span class="en-US">Fast</span>
+	 * <span class="zh-CN">快速压缩</span>
+	 */
+	FAST,
+	/**
+	 * <span class="en-US">Normal</span>
+	 * <span class="zh-CN">常规压缩</span>
+	 */
+	NORMAL,
+	/**
+	 * <span class="en-US">Maximum</span>
+	 * <span class="zh-CN">高压缩等级</span>
+	 */
+	MAXIMUM,
+	/**
+	 * <span class="en-US">Ultra</span>
+	 * <span class="zh-CN">最高压缩等级</span>
+	 */
+	ULTRA
 }

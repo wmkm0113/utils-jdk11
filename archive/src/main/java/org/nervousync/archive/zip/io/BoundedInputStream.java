@@ -39,6 +39,10 @@ public final class BoundedInputStream extends FilterInputStream {
 	 * <span class="zh-CN">剩余可读长度</span>
 	 */
 	private long remaining;
+	/**
+	 * <span class="en-US">Close on close</span>
+	 * <span class="zh-CN">关闭包装流时是否关闭底层流</span>
+	 */
 	private final boolean closeOnClose;
 
 	/**

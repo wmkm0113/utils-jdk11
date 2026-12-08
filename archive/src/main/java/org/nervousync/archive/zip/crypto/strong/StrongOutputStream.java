@@ -73,6 +73,28 @@ public final class StrongOutputStream extends CryptoOutputStream<StrongCryptoEng
 		this(sourceStream, initialize(algorithm, keyBitLength, StrongAccessMode.PASSWORD, password, List.of()));
 	}
 
+	/**
+	 * <h3 class="en-US">Open a Strong Encryption output stream for the selected access mode</h3>
+	 *
+	 * <h3 class="zh-CN">按指定访问模式创建 Strong Encryption 输出流</h3>
+	 *
+	 * @param output <span class="en-US">Destination for output data</span>
+	 *               <span class="zh-CN">数据输出目标</span>
+	 * @param algorithm <span class="en-US">Algorithm</span>
+	 *                  <span class="zh-CN">加密算法标识</span>
+	 * @param keyBitLength <span class="en-US">Key bit length</span>
+	 *                     <span class="zh-CN">密钥长度（位）</span>
+	 * @param mode <span class="en-US">Mode</span>
+	 *             <span class="zh-CN">操作模式</span>
+	 * @param password <span class="en-US">Password</span>
+	 *                 <span class="zh-CN">用于条目加密或解密的密码</span>
+	 * @param recipients <span class="en-US">Recipients</span>
+	 *                   <span class="zh-CN">接收方证书列表</span>
+	 * @return <span class="en-US">Output stream that encrypts the payload</span>
+	 *         <span class="zh-CN">加密正文的输出流</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
 	public static StrongOutputStream create(final OutputStream output, final int algorithm, final int keyBitLength,
 	                                        final StrongAccessMode mode, final byte[] password,
 	                                        final List<X509Certificate> recipients) throws IOException {

@@ -28,7 +28,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.nervousync.archive.ArchiveFile;
 import org.nervousync.archive.ArchiveEntry;
-import org.nervousync.archive.core.DataFile;
+import org.nervousync.archive.DataFile;
 import org.nervousync.archive.core.ResourceReader;
 import org.nervousync.archive.core.ResourceWriter;
 import org.nervousync.archive.data.LocalDataFile;
@@ -36,12 +36,7 @@ import org.nervousync.archive.enumerations.CompressionFraming;
 import org.nervousync.archive.enumerations.EntryType;
 import org.nervousync.archive.options.ArchiveOptions;
 import org.nervousync.archive.options.ExtractOptions;
-import org.nervousync.archive.tar.TarAdaptor;
-import org.nervousync.archive.tar.TarOptions;
 import org.nervousync.archive.tar.resource.TarEntryResourceWriter;
-import org.nervousync.commons.Globals;
-import org.nervousync.utils.commons.ConvertUtils;
-import org.nervousync.utils.commons.RawUtils;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -50,7 +45,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
-import java.util.Date;
 import java.util.Random;
 import java.util.Arrays;
 import java.time.Instant;
@@ -442,7 +436,7 @@ class TarArchiveTest {
 	void readOnlyAdaptorRejectsWriter() throws Exception {
 		Path file = externalTar();
 		try (TarAdaptor adaptor = new TarAdaptor(new LocalDataFile(file.toString(), "r"),
-				options, TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+				options, TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 			assertThrows(IOException.class, () -> adaptor.openWriter("entry", ""));
 		}
 	}
@@ -451,7 +445,7 @@ class TarArchiveTest {
 	void closedCreateAdaptorRejectsWriter() throws Exception {
 		Path file = directory.resolve("new.tar");
 		TarAdaptor adaptor = new TarAdaptor(new LocalDataFile(file.toString(), "rw"),
-				options, TarOptions.newBuilder().build(), CompressionFraming.RAW);
+				options, TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW));
 		adaptor.close();
 		assertThrows(IOException.class, () -> adaptor.openWriter("entry", ""));
 	}
@@ -460,7 +454,7 @@ class TarArchiveTest {
 	void abortedTarWriterCanBeReopened() throws Exception {
 		Path target = directory.resolve("new.tar");
 		try (TarAdaptor adaptor = new TarAdaptor(new LocalDataFile(target.toString(), "rw"), options,
-				TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+				TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 			var first = adaptor.openWriter("nested/data", "").orElseThrow();
 			org.junit.jupiter.api.Assertions.assertSame(first, adaptor.openWriter("./nested/data", "").orElseThrow());
 			first.abort();
@@ -480,7 +474,7 @@ class TarArchiveTest {
 		byte[] original = Files.readAllBytes(target);
 		Path source = Files.writeString(directory.resolve("source"), "replacement");
 		try (TarAdaptor adaptor = new TarAdaptor(new LocalDataFile(target.toString(), "rw"), options,
-				TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+				TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 			var finished = (TarEntryResourceWriter) adaptor.openWriter("complete", "").orElseThrow();
 			finished.write(source);
 			finished.finish();
@@ -540,13 +534,13 @@ class TarArchiveTest {
 	void emptyRawCommitCanBeRepeated() throws Exception {
 		Path target = directory.resolve("empty.tar");
 		try (TarAdaptor adaptor = new TarAdaptor(new LocalDataFile(target.toString(), "rw"), options,
-				TarOptions.newBuilder().volumeTemplate("empty.tar").build(), CompressionFraming.RAW)) {
-			adaptor.commit();
+				TarOptions.newBuilder().volumeTemplate("empty.tar").build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
+			adaptor.commit(null);
 			byte[] committed = Files.readAllBytes(target);
 			assertTrue(committed.length >= 1024);
 			assertEquals(0, committed.length % 512);
 			assertArrayEquals(new byte[committed.length], committed);
-			adaptor.commit();
+			adaptor.commit(null);
 			assertArrayEquals(committed, Files.readAllBytes(target));
 		}
 	}
@@ -555,8 +549,8 @@ class TarArchiveTest {
 	void committedRawArchiveRejectsNewWriter() throws Exception {
 		Path target = directory.resolve("committed.tar");
 		try (TarAdaptor adaptor = new TarAdaptor(new LocalDataFile(target.toString(), "rw"),
-				options, TarOptions.newBuilder().volumeTemplate("committed.tar").build(), CompressionFraming.RAW)) {
-			adaptor.commit();
+				options, TarOptions.newBuilder().volumeTemplate("committed.tar").build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
+			adaptor.commit(null);
 			assertThrows(IOException.class, () -> adaptor.openWriter("late", ""));
 		}
 	}
@@ -565,8 +559,8 @@ class TarArchiveTest {
 	void committedRawArchiveRejectsRollback() throws Exception {
 		Path target = directory.resolve("committed.tar");
 		try (TarAdaptor adaptor = new TarAdaptor(new LocalDataFile(target.toString(), "rw"),
-				options, TarOptions.newBuilder().volumeTemplate("committed.tar").build(), CompressionFraming.RAW)) {
-			adaptor.commit();
+				options, TarOptions.newBuilder().volumeTemplate("committed.tar").build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
+			adaptor.commit(null);
 			byte[] committed = Files.readAllBytes(target);
 			assertThrows(IOException.class, adaptor::rollback);
 			assertArrayEquals(committed, Files.readAllBytes(target));
@@ -577,7 +571,7 @@ class TarArchiveTest {
 	@EnumSource(value = CompressionFraming.class, names = {"GZIP", "BZIP2_STREAM", "XZ"})
 	void emptyCompressedArchiveContainsTarEndRecords(CompressionFraming framing) throws Exception {
 		Path target = directory.resolve("empty-compressed");
-		try (ArchiveFile archive = ArchiveFile.tarFile(new LocalDataFile(target.toString(), "rw"),
+		try (ArchiveFile ignore = ArchiveFile.tarFile(new LocalDataFile(target.toString(), "rw"),
 				options, TarOptions.newBuilder().volumeTemplate("empty-compressed").build(), framing)) {
 			// Closing an empty CREATE session also finishes the compression stream.
 		}

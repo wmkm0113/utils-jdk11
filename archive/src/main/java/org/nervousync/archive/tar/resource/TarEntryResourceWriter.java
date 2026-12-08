@@ -205,7 +205,7 @@ public final class TarEntryResourceWriter implements ResourceWriter {
 	 *                     <span class="zh-CN">条目不是普通文件或无法开始暂存时抛出。</span>
 	 */
 	@Override
-	public OutputStream openStream(final ArchiveEntry entry) throws IOException {
+	public OutputStream openStream(@Nonnull final ArchiveEntry entry) throws IOException {
 		if (entry.getEntryType() != EntryType.FILE) {
 			throw new IOException("Expected a regular TAR file: " + this.entryPath);
 		}

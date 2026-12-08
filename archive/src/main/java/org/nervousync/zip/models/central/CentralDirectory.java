@@ -31,7 +31,15 @@ import java.util.List;
  */
 public final class CentralDirectory {
 
+	/**
+	 * <span class="en-US">File headers</span>
+	 * <span class="zh-CN">中央目录文件头列表</span>
+	 */
 	private List<GeneralFileHeader> fileHeaders = null;
+	/**
+	 * <span class="en-US">Digital signature</span>
+	 * <span class="zh-CN">中央目录数字签名记录</span>
+	 */
 	private DigitalSignature digitalSignature = null;
 
 	/**

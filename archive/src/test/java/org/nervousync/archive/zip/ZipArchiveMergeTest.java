@@ -34,7 +34,10 @@ import org.nervousync.archive.zip.models.crypto.AesEncryptionInfo;
 import org.nervousync.commons.zip.ZipGlobals;
 import org.nervousync.enumerations.zip.Zip64Mode;
 
+import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -46,13 +49,138 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.nervousync.archive.zip.ZipMergeTestSupport.*;
 import static org.nervousync.archive.zip.ZipWriteTestSupport.*;
 
-/** Regression tests for merging split ZIP archives through the public archive API. */
+/**
+ * Regression tests for merging split ZIP archives through the public archive API.
+ */
 final class ZipArchiveMergeTest {
 
-	private enum CryptoMode { NONE, STANDARD, AE_1, AE_2, STRONG }
+	private enum CryptoMode {NONE, STANDARD, AE_1, AE_2, STRONG}
 
 	@TempDir
 	Path directory;
+
+	@ParameterizedTest
+	@EnumSource(value = Layout.class, names = {"NATIVE", "NUMBERED"})
+	void mergesIntoCallerStream(final Layout layout) throws Exception {
+		ZipOptions options = splitOptions(layout);
+		Path source = createSource(this.directory, layout, options);
+		Map<Path, byte[]> before = volumeHashes(source, options);
+		var bytes = new ByteArrayOutputStream();
+		var destination = new BufferedOutputStream(bytes, DATA.length * 2) {
+			@Override
+			public void close() {
+				fail("merge closed the caller's destination");
+			}
+		};
+		try (ArchiveFile archive = open(source, "r", options)) {
+			archive.merge(destination);
+			assertSingleZip(Files.write(this.directory.resolve("stream.zip"), bytes.toByteArray()));
+			int size = bytes.size();
+			destination.write(42);
+			destination.flush();
+			assertEquals(size + 1, bytes.size());
+		}
+		assertVolumeHashes(before);
+	}
+
+	@Test
+	void streamFailurePreservesSourceForRetry() throws Exception {
+		ZipOptions options = splitOptions(Layout.NATIVE);
+		Path source = createSource(this.directory, Layout.NATIVE, options);
+		Map<Path, byte[]> before = volumeHashes(source, options);
+		IOException failure = new IOException("destination unavailable");
+		var destination = new OutputStream() {
+			private int written;
+
+			@Override
+			public void write(int value) throws IOException {
+				if (this.written == 100) {
+					throw failure;
+				}
+				this.written++;
+			}
+
+			@Override
+			public void close() {
+				fail("merge closed the failed destination");
+			}
+		};
+		try (ArchiveFile archive = open(source, "r", options)) {
+			assertSame(failure, assertThrows(IOException.class, () -> archive.merge(destination)));
+			var retry = new ByteArrayOutputStream();
+			archive.merge(retry);
+			assertSingleZip(Files.write(this.directory.resolve("retry.zip"), retry.toByteArray()));
+		}
+		assertVolumeHashes(before);
+	}
+
+	@Test
+	void preservesProtectedDirectoryOnCallerStream() throws Exception {
+		ZipOptions options = maskedOptions();
+		Path source = createMaskedSource(this.directory, options);
+		var bytes = new ByteArrayOutputStream();
+		try (ArchiveFile archive = open(source, "r", options)) {
+			archive.merge(bytes);
+		}
+		Path result = Files.write(this.directory.resolve("protected.zip"), bytes.toByteArray());
+		ZipOptions single = ZipOptions.newBuilder().build();
+		assertContent(result, single, contents());
+		assertMaskedFields(result, single);
+		assertTrue(readProtection(result, single).encrypted());
+	}
+
+	@Test
+	void mergesStoredEncryptedPayloadWithoutEntryCredentials() throws Exception {
+		ZipOptions options = ZipOptions.newBuilder(splitOptions(Layout.NUMBERED)).aesCrypto(256).build();
+		Path source = createSource(this.directory, Layout.NUMBERED, options);
+		var bytes = new ByteArrayOutputStream();
+		try (ArchiveFile archive = ArchiveFile.zipFile(new LocalDataFile(source.toString(), "r"),
+				ArchiveOptions.newBuilder().build(), options)) {
+			archive.merge(bytes);
+		}
+		Path result = Files.write(this.directory.resolve("encrypted.zip"), bytes.toByteArray());
+		ZipOptions single = ZipOptions.newBuilder().build();
+		assertContent(result, single, contents());
+		try (ZipAdaptor adaptor = operator(result, single)) {
+			adaptor.readEndCentralDirectoryRecord();
+			adaptor.readZip64EndCentralDirectory();
+			assertInstanceOf(AesEncryptionInfo.class,
+					adaptor.readCentralDirectory().header("data.bin").getEncryptionInfo());
+		}
+	}
+
+	@Test
+	void propagatesFinalFlushFailure() throws Exception {
+		ZipOptions options = splitOptions(Layout.NUMBERED);
+		Path source = createSource(this.directory, Layout.NUMBERED, options);
+		IOException failure = new IOException("flush failed");
+		var destination = new ByteArrayOutputStream() {
+			@Override
+			public void flush() throws IOException {
+				throw failure;
+			}
+
+			@Override
+			public void close() {
+				fail("merge closed the caller's destination");
+			}
+		};
+		try (ArchiveFile archive = open(source, "r", options)) {
+			assertSame(failure, assertThrows(IOException.class, () -> archive.merge(destination)));
+		}
+		assertTrue(destination.size() > 0);
+	}
+
+	@Test
+	void streamMergeRequiresSplitSource() throws Exception {
+		Path single = this.directory.resolve("single.zip");
+		createJdkArchive(single, contents());
+		var bytes = new ByteArrayOutputStream();
+		try (ArchiveFile archive = open(single, "r", ZipOptions.newBuilder().build())) {
+			assertThrows(IOException.class, () -> archive.merge(bytes));
+		}
+		assertEquals(0, bytes.size());
+	}
 
 	@ParameterizedTest(name = "READ merge, {0}")
 	@EnumSource(value = Layout.class, names = {"NATIVE", "NUMBERED"})
@@ -239,7 +367,7 @@ final class ZipArchiveMergeTest {
 		Map<Path, byte[]> before = volumeHashes(source, options);
 		PasswordProvider fixed = PasswordProvider.fixed(PASSWORD.toCharArray());
 		ArchiveOptions readOnlyCredentials = ArchiveOptions.newBuilder().passwordProvider(request ->
-				request.getPurpose() == PasswordPurpose.WRITE_HEADER ? Optional.empty() : fixed.credentials(request))
+						request.getPurpose() == PasswordPurpose.WRITE_HEADER ? Optional.empty() : fixed.credentials(request))
 				.build();
 		Path target = this.directory.resolve("merged.zip");
 		try (ArchiveFile archive = ArchiveFile.zipFile(new LocalDataFile(source.toString(), "r"),

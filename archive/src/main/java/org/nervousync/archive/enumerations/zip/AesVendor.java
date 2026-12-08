@@ -26,7 +26,15 @@ package org.nervousync.archive.enumerations.zip;
  */
 public enum AesVendor {
 
+	/**
+	 * <span class="en-US">Ae 1</span>
+	 * <span class="zh-CN">WinZip AES AE-1 格式</span>
+	 */
 	AE_1(1),
+	/**
+	 * <span class="en-US">Ae 2</span>
+	 * <span class="zh-CN">WinZip AES AE-2 格式</span>
+	 */
 	AE_2(2);
 
 	/**

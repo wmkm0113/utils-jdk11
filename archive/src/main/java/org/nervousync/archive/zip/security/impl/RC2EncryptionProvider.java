@@ -85,10 +85,30 @@ public final class RC2EncryptionProvider implements EncryptionProvider {
 				sessionKey.length * Byte.SIZE, ivData);
 	}
 
+	/**
+	 * <h3 class="en-US">Test whether the RC2 key length is invalid</h3>
+	 *
+	 * <h3 class="zh-CN">检查 RC2 密钥长度是否无效</h3>
+	 *
+	 * @param keyBitLength <span class="en-US">Key bit length</span>
+	 *                     <span class="zh-CN">密钥长度（位）</span>
+	 * @return <span class="en-US">Whether the key length is invalid</span>
+	 *         <span class="zh-CN">密钥长度是否无效</span>
+	 */
 	private static boolean invalidKeySize(final int keyBitLength) {
 		return keyBitLength != 40 && keyBitLength != 64 && keyBitLength != 128;
 	}
 
+	/**
+	 * <h3 class="en-US">Validate the cipher parameters</h3>
+	 *
+	 * <h3 class="zh-CN">校验密码算法的参数</h3>
+	 *
+	 * @param key <span class="en-US">Encoded cipher key</span>
+	 *            <span class="zh-CN">编码后的密码算法密钥</span>
+	 * @param iv <span class="en-US">Initialization vector</span>
+	 *           <span class="zh-CN">初始化向量</span>
+	 */
 	private static void validate(final byte[] key, final byte[] iv) {
 		if (key == null
 				|| invalidKeySize(key.length * Byte.SIZE)

@@ -96,6 +96,7 @@
     <entry key="0x0000001A004C">Only_Support_Rsa_Key</entry>
     <entry key="0x0000001A004D">Only_Support_X509_Certificate</entry>
     <entry key="0x0000001A004E">Invalid_Java_Key</entry>
+    <entry key="0x0000001A004F">Unsupported_Operate</entry>
     <entry key="0x000000FF0001">Parameter_Invalid_Error</entry>
     <entry key="0x000000FF0002">Not_Support_Encoding_Error</entry>
     <entry key="0x0000001B0001">Not_Supported_Encryption_Mode_Zip_Error</entry>

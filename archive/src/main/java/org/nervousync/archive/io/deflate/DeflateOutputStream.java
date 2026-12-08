@@ -28,27 +28,40 @@ import java.util.zip.Deflater;
 
 /**
  * <h2 class="en-US">Streaming encoder for raw DEFLATE and Deflate64 data</h2>
+ *
+ * <p class="en-US">
+ *     DEFLATE delegates compression to the JDK in raw mode. Deflate64
+ *     uses bounded LZ77 matching and fixed canonical Huffman tables built by
+ *     {@link HuffmanTree#canonicalCodes(int[])}. This stream does not write ZIP, zlib,
+ *     or GZIP headers and does not compute container checksums.
+ * </p>
+ *
+ * <p class="en-US">
+ *     Deflate64 level 0 emits stored blocks. Levels 1..9 increase
+ *     the match-length search bound while retaining the fixed Huffman strategy;
+ *     they do not promise the ratios of dynamic-Huffman encoders.
+ * </p>
+ *
+ * <p class="en-US">
+ *     Not thread safe. After successful construction this stream owns
+ *     the destination. finish() completes and flushes compressed output without closing
+ *     that destination, allowing an archive writer to append its remaining structures.
+ * </p>
+ *
  * <h2 class="zh-CN">原始 DEFLATE 和 Deflate64 数据的流式编码器</h2>
  *
- * <p class="en-US">DEFLATE delegates compression to the JDK in raw mode. Deflate64
- * uses bounded LZ77 matching and fixed canonical Huffman tables built by
- * {@link HuffmanTree#canonicalCodes(int[])}. This stream does not write ZIP, zlib,
- * or GZIP headers and does not compute container checksums.</p>
- * <p class="zh-CN">DEFLATE 使用 JDK 的原始压缩模式；Deflate64 使用有界 LZ77
- * 匹配和固定规范 Huffman 表，规范码统一由 HuffmanTree 构建。
- * 本流不写入 ZIP、zlib 或 GZIP 容器头，也不计算容器校验和。</p>
+ * <p class="zh-CN">
+ *     DEFLATE 使用 JDK 的原始压缩模式；Deflate64 使用有界 LZ77 匹配和固定规范 Huffman 表，规范码统一由 HuffmanTree 构建。
+ *     本流不写入 ZIP、zlib 或 GZIP 容器头，也不计算容器校验和。
+ * </p>
  *
- * <p class="en-US">Deflate64 level 0 emits stored blocks. Levels 1..9 increase
- * the match-length search bound while retaining the fixed Huffman strategy;
- * they do not promise the ratios of dynamic-Huffman encoders.</p>
- * <p class="zh-CN">Deflate64 的级别 0 输出未压缩块；级别 1..9 提高匹配长度搜索上限，
- * 编码策略仍为固定 Huffman，不保证达到动态 Huffman 编码器的压缩率。</p>
+ * <p class="zh-CN">
+ *     Deflate64 的级别 0 输出未压缩块；级别 1..9 提高匹配长度搜索上限，编码策略仍为固定 Huffman，不保证达到动态 Huffman 编码器的压缩率。
+ * </p>
  *
- * <p class="en-US">Not thread safe. After successful construction this stream owns
- * the destination. finish() completes and flushes compressed output without closing
- * that destination, allowing an archive writer to append its remaining structures.</p>
- * <p class="zh-CN">本类不是线程安全的。构造成功后由本流负责关闭目标输出流。
- * finish() 完成压缩并排出输出缓冲，但保留目标流，以便归档写入器继续写入后续结构。</p>
+ * <p class="zh-CN">
+ *     本类不是线程安全的。构造成功后由本流负责关闭目标输出流。finish() 完成压缩并排出输出缓冲，但保留目标流，以便归档写入器继续写入后续结构。
+ * </p>
  *
  * @author Steven Wee	<a href="mailto:wmkm0113@gmail.com">wmkm0113@gmail.com</a>
  * @version $Revision: 1.0.0 $ $Date: Oct 26, 2026 09:37:28 $
@@ -111,21 +124,29 @@ public final class DeflateOutputStream extends OutputStream {
 	private final int level;
 	/**
 	 * <span class="en-US">Deflate64 block and bit-buffer state:</span>
+	 * <ul class="en-US">
+	 *   <li>size: valid bytes in pending.</li>
+	 *   <li>historySize: valid bytes in history.</li>
+	 *   <li>bits: pending output bits, with the next output bit in the lowest position.</li>
+	 *   <li>bitCount: number of valid pending bits.</li>
+	 * </ul>
 	 * <span class="zh-CN">Deflate64 块及位缓存状态：</span>
-	 * <ul>
-	 *   <li>size: valid bytes in pending. 输入缓冲中的有效字节数。</li>
-	 *   <li>historySize: valid bytes in history. 历史缓冲中的有效字节数。</li>
-	 *   <li>bits: pending output bits, with the next output bit in the lowest position.
-	 *       待输出的位，最低位最先写出。</li>
-	 *   <li>bitCount: number of valid pending bits. 位缓存中的有效位数。</li>
+	 * <ul class="zh-CN">
+	 *   <li>size: 输入缓冲中的有效字节数。</li>
+	 *   <li>historySize: 历史缓冲中的有效字节数。</li>
+	 *   <li>bits: 待输出的位，最低位最先写出。</li>
+	 *   <li>bitCount: 位缓存中的有效位数。</li>
 	 * </ul>
 	 */
 	private int size, historySize, bits, bitCount;
 	/**
-	 * <span class="en-US">written counts Deflate64 compressed bytes before destination
-	 * buffering; read counts uncompressed bytes supplied through write().</span>
-	 * <span class="zh-CN">written 统计已生成并交给输出缓冲的 Deflate64 压缩字节数；
-	 * read 统计通过 write() 提交的未压缩字节数。</span>
+	 * <span class="en-US">
+	 *     written counts Deflate64 compressed bytes before destination
+	 *     buffering; read counts uncompressed bytes supplied through write().
+	 * </span>
+	 * <span class="zh-CN">
+	 *     written 统计已生成并交给输出缓冲的 Deflate64 压缩字节数；read 统计通过 write() 提交的未压缩字节数。
+	 * </span>
 	 */
 	private long written, read;
 	/**
@@ -137,17 +158,17 @@ public final class DeflateOutputStream extends OutputStream {
 	private boolean finished, closed;
 
 	/**
-	 * <p class="en-US">Create an encoder and take ownership of its destination.</p>
-	 * <p class="zh-CN">创建编码器并接管目标输出流。</p>
+	 * <h3 class="en-US">Create an encoder and take ownership of its destination.</h3>
+	 * <h3 class="zh-CN">创建编码器并接管目标输出流。</h3>
 	 *
-	 * @param source <span class="en-US">Destination for raw compressed bytes</span>
-	 *               <span class="zh-CN">用于接收原始压缩数据的目标流</span>
+	 * @param source    <span class="en-US">Destination for raw compressed bytes</span>
+	 *                  <span class="zh-CN">用于接收原始压缩数据的目标流</span>
 	 * @param deflate64 <span class="en-US">true for ZIP method 9, false for method 8</span>
 	 *                  <span class="zh-CN">true 使用 ZIP 方法 9；false 使用方法 8</span>
-	 * @param level <span class="en-US">Compression level 0..9; Deflate64 level 0 uses stored blocks</span>
-	 *              <span class="zh-CN">压缩级别 0..9，Deflate64 的级别 0 使用未压缩块</span>
-	 * @throws NullPointerException <span class="en-US">If source is null</span>
-	 *                              <span class="zh-CN">目标流为 null 时抛出</span>
+	 * @param level     <span class="en-US">Compression level 0..9; Deflate64 level 0 uses stored blocks</span>
+	 *                  <span class="zh-CN">压缩级别 0..9，Deflate64 的级别 0 使用未压缩块</span>
+	 * @throws NullPointerException     <span class="en-US">If source is null</span>
+	 *                                  <span class="zh-CN">目标流为 null 时抛出</span>
 	 * @throws IllegalArgumentException <span class="en-US">If level is outside 0..9</span>
 	 *                                  <span class="zh-CN">压缩级别超出 0..9 时抛出</span>
 	 */
@@ -169,9 +190,11 @@ public final class DeflateOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <p class="en-US">Write the low eight bits of one uncompressed value.</p>
-	 * <p class="zh-CN">将给定数值的低 8 位作为一个未压缩字节写入。</p>
-	 * @param value <span class="en-US">Byte value</span><span class="zh-CN">待写入字节值</span>
+	 * <h3 class="en-US">Write the low eight bits of one uncompressed value.</h3>
+	 * <h3 class="zh-CN">将给定数值的低 8 位作为一个未压缩字节写入。</h3>
+	 *
+	 * @param value <span class="en-US">Byte value</span>
+	 *              <span class="zh-CN">待写入字节值</span>
 	 * @throws IOException <span class="en-US">If finished, closed, or destination writing fails</span>
 	 *                     <span class="zh-CN">压缩已完成、流已终止或目标写入失败时抛出</span>
 	 */
@@ -181,16 +204,21 @@ public final class DeflateOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <p class="en-US">Submit uncompressed bytes to the selected compression backend.</p>
-	 * <p class="zh-CN">向选定的压缩后端提交未压缩数据。</p>
-	 * @param bytes <span class="en-US">Input buffer</span><span class="zh-CN">输入缓冲区</span>
-	 * @param offset <span class="en-US">First input index</span><span class="zh-CN">起始读取位置</span>
-	 * @param length <span class="en-US">Input byte count</span><span class="zh-CN">输入字节数</span>
-	 * @throws NullPointerException <span class="en-US">If bytes is null</span><span class="zh-CN">输入为 null 时抛出</span>
+	 * <h3 class="en-US">Submit uncompressed bytes to the selected compression backend.</h3>
+	 * <h3 class="zh-CN">向选定的压缩后端提交未压缩数据。</h3>
+	 *
+	 * @param bytes  <span class="en-US">Input buffer</span>
+	 *               <span class="zh-CN">输入缓冲区</span>
+	 * @param offset <span class="en-US">First input index</span>
+	 *               <span class="zh-CN">起始读取位置</span>
+	 * @param length <span class="en-US">Input byte count</span>
+	 *               <span class="zh-CN">输入字节数</span>
+	 * @throws NullPointerException      <span class="en-US">If bytes is null</span>
+	 *                                   <span class="zh-CN">输入为 null 时抛出</span>
 	 * @throws IndexOutOfBoundsException <span class="en-US">If the input range is invalid</span>
-	 *                                  <span class="zh-CN">输入范围非法时抛出</span>
-	 * @throws IOException <span class="en-US">If finished, closed, or destination writing fails</span>
-	 *                     <span class="zh-CN">压缩已完成、流已终止或目标写入失败时抛出</span>
+	 *                                   <span class="zh-CN">输入范围非法时抛出</span>
+	 * @throws IOException               <span class="en-US">If finished, closed, or destination writing fails</span>
+	 *                                   <span class="zh-CN">压缩已完成、流已终止或目标写入失败时抛出</span>
 	 */
 	@Override
 	public void write(final byte[] bytes, int offset, int length) throws IOException {
@@ -217,8 +245,9 @@ public final class DeflateOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <p class="en-US">Encode the pending Deflate64 input and retain trailing history.</p>
-	 * <p class="zh-CN">编码等待处理的 Deflate64 输入，并保留末尾历史数据。</p>
+	 * <h3 class="en-US">Encode the pending Deflate64 input and retain trailing history.</h3>
+	 * <h3 class="zh-CN">编码等待处理的 Deflate64 输入，并保留末尾历史数据。</h3>
+	 *
 	 * @param last <span class="en-US">Whether the emitted block sequence ends the stream</span>
 	 *             <span class="zh-CN">本次输出的块序列是否结束压缩流</span>
 	 * @throws IOException <span class="en-US">If compressed output cannot be written</span>
@@ -305,11 +334,15 @@ public final class DeflateOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <span class="en-US">Hash three consecutive input bytes into a 16-bit bucket index.</span>
-	 * <span class="zh-CN">将连续三个输入字节映射为 16 位哈希桶下标。</span>
-	 * @param data <span class="en-US">Combined history and pending input</span><span class="zh-CN">历史与当前输入的合并数组</span>
-	 * @param i <span class="en-US">First of three valid byte positions</span><span class="zh-CN">三个有效字节的起始位置</span>
-	 * @return <span class="en-US">Bucket index 0..65535</span><span class="zh-CN">0..65535 的桶下标</span>
+	 * <h3 class="en-US">Hash three consecutive input bytes into a 16-bit bucket index.</h3>
+	 * <h3 class="zh-CN">将连续三个输入字节映射为 16 位哈希桶下标。</h3>
+	 *
+	 * @param data <span class="en-US">Combined history and pending input</span>
+	 *             <span class="zh-CN">历史与当前输入的合并数组</span>
+	 * @param i    <span class="en-US">First of three valid byte positions</span>
+	 *             <span class="zh-CN">三个有效字节的起始位置</span>
+	 * @return <span class="en-US">Bucket index 0..65535</span>
+	 * <span class="zh-CN">0..65535 的桶下标</span>
 	 */
 	private static int hash(final byte[] data, final int i) {
 		return (((data[i] & 0xFF) * 251 + (data[i + 1] & 0xFF)) * 251 + (data[i + 2] & 0xFF)) & 65535;
@@ -324,7 +357,8 @@ public final class DeflateOutputStream extends OutputStream {
 	 * it to writeBits(); extra length and distance values are not reversed.</p>
 	 * <p class="zh-CN">Book 返回低位对齐的规范码，码字的有效最高位需要最先输出。
 	 * 因而先反转有效码位，再调用 writeBits()；长度、距离的附加数值位不执行反转。</p>
-	 * @param book <span class="en-US">Canonical encoding table</span><span class="zh-CN">规范编码表</span>
+	 *
+	 * @param book   <span class="en-US">Canonical encoding table</span><span class="zh-CN">规范编码表</span>
 	 * @param symbol <span class="en-US">Symbol index present in the table</span><span class="zh-CN">码表中存在的符号下标</span>
 	 * @throws IOException <span class="en-US">If compressed output cannot be written</span>
 	 *                     <span class="zh-CN">写入压缩数据失败时抛出</span>
@@ -338,6 +372,7 @@ public final class DeflateOutputStream extends OutputStream {
 	/**
 	 * <span class="en-US">Append a low-bit-first unsigned value; internal calls use 0..16 bits.</span>
 	 * <span class="zh-CN">按低位优先顺序追加无符号数值，内部调用的位数范围为 0..16。</span>
+	 *
 	 * @param value <span class="en-US">Value fitting within count bits</span><span class="zh-CN">可由 count 位表示的数值</span>
 	 * @param count <span class="en-US">Bit count, including zero for no padding</span><span class="zh-CN">写入位数，零表示无需填充</span>
 	 * @throws IOException <span class="en-US">If a complete output byte cannot be written</span>
@@ -361,6 +396,7 @@ public final class DeflateOutputStream extends OutputStream {
 	 * block even for empty input, then zero-pads its last partial byte.</p>
 	 * <p class="zh-CN">重复调用已成功完成的 finish() 不产生额外数据。即使输入为空，
 	 * Deflate64 也输出最终块，并将最后一个不完整字节的剩余位补零。</p>
+	 *
 	 * @throws IOException <span class="en-US">If closed or output completion fails</span>
 	 *                     <span class="zh-CN">编码器已终止或完成输出失败时抛出</span>
 	 */
@@ -390,6 +426,7 @@ public final class DeflateOutputStream extends OutputStream {
 	 * Query before releasing the JDK compressor.</span>
 	 * <span class="zh-CN">获取已生成的压缩字节数，finish() 前数据可能仍在缓冲层中。
 	 * JDK 后端应在释放压缩器之前读取此计数。</span>
+	 *
 	 * @return <span class="en-US">Compressed byte count</span><span class="zh-CN">压缩字节数</span>
 	 */
 	public long getBytesWritten() {
@@ -399,6 +436,7 @@ public final class DeflateOutputStream extends OutputStream {
 	/**
 	 * <span class="en-US">Get uncompressed input bytes submitted through write().</span>
 	 * <span class="zh-CN">获取通过 write() 提交的未压缩输入字节数。</span>
+	 *
 	 * @return <span class="en-US">Input byte count</span><span class="zh-CN">未压缩输入字节数</span>
 	 */
 	public long getBytesRead() {
@@ -421,12 +459,16 @@ public final class DeflateOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <p class="en-US">Flush already generated bytes without forcing a block boundary.</p>
-	 * <p class="zh-CN">排出已生成字节，不强制结束当前压缩块。</p>
-	 * <p class="en-US">Pending Deflate64 input and partial output bits remain buffered.
-	 * The JDK wrapper uses its default non-sync-flush behavior.</p>
-	 * <p class="zh-CN">尚未编码的 Deflate64 输入及不足一个字节的输出位仍保留在缓冲中；
-	 * JDK 包装流使用默认的不执行同步刷新行为。</p>
+	 * <h3 class="en-US">Flush already generated bytes without forcing a block boundary.</h3>
+	 * <p class="en-US">
+	 * Pending Deflate64 input and partial output bits remain buffered.
+	 * The JDK wrapper uses its default non-sync-flush behavior.
+	 * </p>
+	 * <h3 class="zh-CN">排出已生成字节，不强制结束当前压缩块。</h3>
+	 * <p class="zh-CN">
+	 * 尚未编码的 Deflate64 输入及不足一个字节的输出位仍保留在缓冲中；JDK 包装流使用默认的不执行同步刷新行为。
+	 * </p>
+	 *
 	 * @throws IOException <span class="en-US">If closed or destination flushing fails</span>
 	 *                     <span class="zh-CN">编码器已终止或目标刷新失败时抛出</span>
 	 */
@@ -442,12 +484,14 @@ public final class DeflateOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <p class="en-US">Finish output, release compressor resources, and close the destination.</p>
-	 * <p class="zh-CN">完成输出、释放压缩器资源并关闭目标流。</p>
-	 * <p class="en-US">If finishing and destination closure both fail with IOExceptions,
-	 * preserve the finishing failure and attach the closure failure as suppressed.</p>
-	 * <p class="zh-CN">若完成压缩与关闭目标流均抛出 IOException，保留前者，
-	 * 并将关闭异常附加为 suppressed 异常。</p>
+	 * <h3 class="en-US">Finish output, release compressor resources, and close the destination.</h3>
+	 * <p class="en-US">
+	 *     If finishing and destination closure both fail with IOExceptions,
+	 *     preserve the finishing failure and attach the closure failure as suppressed.
+	 * </p>
+	 * <h3 class="zh-CN">完成输出、释放压缩器资源并关闭目标流。</h3>
+	 * <p class="zh-CN">若完成压缩与关闭目标流均抛出 IOException，保留前者，并将关闭异常附加为 suppressed 异常。</p>
+	 *
 	 * @throws IOException <span class="en-US">If finishing or destination closure fails</span>
 	 *                     <span class="zh-CN">完成压缩或关闭目标流失败时抛出</span>
 	 */

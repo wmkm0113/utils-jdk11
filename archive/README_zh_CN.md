@@ -145,6 +145,7 @@ import org.nervousync.archive.enumerations.zip.AesVendor;
 import org.nervousync.archive.enumerations.zip.PasswordPurpose;
 import org.nervousync.archive.enumerations.zip.StrongAccessMode;
 import org.nervousync.archive.tar.TarOptions;
+import org.nervousync.archive.tar.io.TarArchiveOutputStream;
 import org.nervousync.archive.zip.ZipOptions.SplitType;
 import org.nervousync.archive.options.ArchiveOptions;
 import org.nervousync.archive.options.ExtractOptions;
@@ -154,6 +155,7 @@ import org.nervousync.archive.security.certificate.PKCS12CertificateProvider;
 import org.nervousync.archive.security.password.PasswordCredentials;
 import org.nervousync.archive.security.password.PasswordProvider;
 import org.nervousync.archive.zip.ZipOptions;
+import org.nervousync.archive.zip.io.ZipArchiveOutputStream;
 import org.nervousync.commons.zip.ZipGlobals;
 import org.nervousync.enumerations.zip.Zip64Mode;
 
@@ -359,12 +361,38 @@ CRC、原始大小、最终存储大小，而不是要求调用者填写加密�
 epoch 毫秒。需要传递时间属性时优先使用
 `openStream(ArchiveEntry)`。
 
+### 将完整归档写入 OutputStream
+
+下面的示例将普通文件条目（`EntryType.FILE`）写入调用方持有的目标流，例如 HTTP 响应体。已知原始长度时可以指定，未知时可保留默认值 `-1`。两个方法分别生成单卷 ZIP 和 gzip 压缩的 TAR。
+
+```java
+static void writeZip(OutputStream destination, ArchiveEntry entry, InputStream source) throws Exception {
+	try (var zip = new ZipArchiveOutputStream(destination, ArchiveOptions.newBuilder().build(),
+			ZipOptions.newBuilder().build())) {
+		zip.writeEntry(entry, source);
+		zip.finish();
+	}
+}
+
+static void writeTarGz(OutputStream destination, ArchiveEntry entry, InputStream source) throws Exception {
+	try (var tar = new TarArchiveOutputStream(destination, ArchiveOptions.newBuilder().build(),
+			TarOptions.newBuilder().build(), CompressionFraming.GZIP)) {
+		tar.writeEntry(entry, source);
+		tar.finish();
+	}
+}
+```
+
+写入多个文件时，在同一个写入器上逐次调用 `writeEntry`，最后调用 `finish()`。ZIP 写入器会逐条暂存编码后的正文，确定 CRC 和长度后再写出本地文件头。要生成普通 TAR，将构造器的压缩格式改为 `CompressionFraming.RAW`。
+
+`finish()` 成功返回后，目标流中已有完整归档。输入流和目标流均由调用方关闭。写出失败时，目标流可能已接收部分字节；重试时请使用新的目标流。需要分卷时使用基于文件的接口。
+
 ## 查询与枚举条目
 
 `ArchiveFile.entry(path)` 返回 `Optional<ArchiveEntry>`
 ，适合已知包内路径的查询。创建或编辑期间的待提交结果不应通过旧的目录索引判断，提交后重新打开可读取最终状态。
 
-会话 API 支持按已知路径查找条目。ZIP 和 TAR 均未提供公开的条目迭代器。要解压全部内容，请调用 `extract(...)`。ZIP 中央目录由 `ZipAdaptor` 在内部解析。
+`archive.entryList()` 返回独立的 `List<String>`，按 ZIP 中央目录顺序或 TAR 成员顺序列出索引路径，包含显式目录并保留同名条目。调用方可以排序或修改这份副本。使用 `entry(path)` 可获取按名称选中的条目元数据。
 
 ## 读取与解压
 
@@ -455,9 +483,7 @@ static ZipOptions compressionOptions(CompressionAlgorithm algorithm, int level) 
 
 static void createBzip2Zip(Path target, Path source) throws Exception {
 	writeArchive(target, ArchiveOptions.newBuilder().build(),
-			compressionOptions(CompressionAlgorithm.BZIP2, 9), archive -> {
-				archive.addFile("data/payload.bin", source.toString(), "BZip2 数据");
-			});
+			compressionOptions(CompressionAlgorithm.BZIP2, 9), archive -> archive.addFile("data/payload.bin", source.toString(), "BZip2 数据"));
 }
 ```
 
@@ -808,6 +834,8 @@ static void mergeSplitZip(Path sourceVolume, Path target,
 }
 ```
 
+要将合并后的 ZIP 直接写入 HTTP 响应体等目标流，可将调用方持有的 `OutputStream` 传给 `archive.merge(destination)`。合并成功后目标流已刷新，仍由调用方关闭。发生异常时，目标流可能已收到部分归档数据，重试应使用新的目标流。
+
 源必须是分卷包。可以在只读会话调用，源分卷保持保留；目标应使用独立路径，避免与任何源卷重合。该操作重写卷号、偏移及中央目录结束记录，不是简单拼接
 `.z01` 文件。
 
@@ -845,10 +873,7 @@ EDIT。用同一路径写入新条目可替换原条目，删除通过
 static void editZip(Path target, Path replacement,
                     ArchiveOptions options, ZipOptions zipOptions) throws Exception {
 	writeArchive(target, options, zipOptions, archive -> {
-		Optional<ArchiveEntry> obsolete = archive.entry("obsolete.txt");
-		if (obsolete.isPresent()) {
-			archive.remove(obsolete.get());
-		}
+		archive.entry("obsolete.txt").ifPresent(archiveEntry -> archive.remove(archiveEntry));
 		archive.addFile("documents/current.txt", replacement.toString(), "替换内容");
 	});
 }
@@ -1072,8 +1097,8 @@ Writer，也不要让提交、关闭或回滚与工作线程重叠。失败时�
 
 | 类型                                              | 用途                                                    |
 |---------------------------------------------------|---------------------------------------------------------|
-| `TarArchiveInputStream` / `TarArchiveOutputStream` | 跨分卷及压缩边界读取连续的 TAR 字节流，或暂存并显式发布 TAR 输出 |
-| `ZipArchiveInputStream`                           | 可定位、可跨卷的归档字节输入；不是自动逐条解压的 ZIP 流 |
+| `TarSplitInputStream` / `TarArchiveOutputStream` | 跨分卷及压缩边界读取连续的 TAR 字节流，或暂存并显式发布 TAR 输出 |
+| `ZipSplitInputStream`                           | 可定位、可跨卷的归档字节输入；不是自动逐条解压的 ZIP 流 |
 | `ZipArchiveOutputStream`                          | 卷切换、头完整性边界、目录统计、最终卷发布映射          |
 | `LocalFileHeader` / `GeneralFileHeader`           | 本地头与中央目录文件头模型及序列化                      |
 | `EndCentralDirectoryRecord`                       | 普通 EOCD                                               |

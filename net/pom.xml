@@ -26,11 +26,6 @@
             <groupId>org.nervousync</groupId>
             <artifactId>utils-beans</artifactId>
         </dependency>
-        <dependency>
-            <groupId>org.nervousync</groupId>
-            <artifactId>utils-archive</artifactId>
-            <scope>compile</scope>
-        </dependency>
         <!-- Test -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>

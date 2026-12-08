@@ -24,16 +24,60 @@ package org.nervousync.zip.models.central;
  */
 public final class Zip64EndCentralDirectoryRecord {
 
+	/**
+	 * <span class="en-US">Signature</span>
+	 * <span class="zh-CN">ZIP 记录签名</span>
+	 */
 	private long signature;
+	/**
+	 * <span class="en-US">Record length in bytes</span>
+	 * <span class="zh-CN">记录长度（字节）</span>
+	 */
 	private long recordSize;
+	/**
+	 * <span class="en-US">ZIP version and host system used to create the entry</span>
+	 * <span class="zh-CN">创建归档所用的 ZIP 版本字段</span>
+	 */
 	private int madeVersion;
+	/**
+	 * <span class="en-US">Minimum ZIP version needed to extract this entry</span>
+	 * <span class="zh-CN">解压所需的最低 ZIP 版本</span>
+	 */
 	private int extractNeeded;
+	/**
+	 * <span class="en-US">Index</span>
+	 * <span class="zh-CN">记录索引或分卷编号</span>
+	 */
 	private long index;
+	/**
+	 * <span class="en-US">Start of central directory</span>
+	 * <span class="zh-CN">中央目录起始分卷</span>
+	 */
 	private long startOfCentralDirectory;
+	/**
+	 * <span class="en-US">Total entries in central directory on this disk</span>
+	 * <span class="zh-CN">本分卷中的中央目录条目数</span>
+	 */
 	private long totalEntriesInCentralDirectoryOnThisDisk;
+	/**
+	 * <span class="en-US">Total entries in central directory</span>
+	 * <span class="zh-CN">中央目录条目总数</span>
+	 */
 	private long totalEntriesInCentralDirectory;
+	/**
+	 * <span class="en-US">Size of central directory</span>
+	 * <span class="zh-CN">中央目录字节数</span>
+	 */
 	private long sizeOfCentralDirectory;
+	/**
+	 * <span class="en-US">Central directory offset relative to its starting disk</span>
+	 * <span class="zh-CN">中央目录相对于其起始分卷的偏移量</span>
+	 */
 	private long offsetStartCenDirWRTStartDiskNo;
+	/**
+	 * <span class="en-US">Extensible data sector</span>
+	 * <span class="zh-CN">ZIP64 可扩展数据区</span>
+	 */
 	private byte[] extensibleDataSector;
 
 	/**

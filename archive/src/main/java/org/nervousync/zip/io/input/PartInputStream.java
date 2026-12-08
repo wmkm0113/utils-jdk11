@@ -36,15 +36,55 @@ import java.io.InputStream;
  */
 public class PartInputStream extends InputStream {
 
+	/**
+	 * <span class="en-US">ZIP file</span>
+	 * <span class="zh-CN">正在处理的 ZIP 归档</span>
+	 */
 	private final ZipFile zipFile;
+	/**
+	 * <span class="en-US">Source of the input data</span>
+	 * <span class="zh-CN">输入数据源</span>
+	 */
 	private StandardFile input;
+	/**
+	 * <span class="en-US">Current index</span>
+	 * <span class="zh-CN">当前分卷索引</span>
+	 */
 	private int currentIndex;
+	/**
+	 * <span class="en-US">Read bytes</span>
+	 * <span class="zh-CN">已读取的字节数</span>
+	 */
 	private long readBytes;
+	/**
+	 * <span class="en-US">Length</span>
+	 * <span class="zh-CN">数据长度（字节）</span>
+	 */
 	private final long length;
+	/**
+	 * <span class="en-US">Decryptor</span>
+	 * <span class="zh-CN">条目解密器</span>
+	 */
 	private final Cryptor decryptor;
+	/**
+	 * <span class="en-US">One byte buffer</span>
+	 * <span class="zh-CN">单字节读取缓冲区</span>
+	 */
 	private final byte[] oneByteBuffer = new byte[1];
+	/**
+	 * <span class="en-US">AES block buffer</span>
+	 * <span class="zh-CN">AES 分组缓冲区</span>
+	 */
 	private final byte[] aesBlockBuffer = new byte[ZipGlobals.AES_BLOCK_SIZE];
+	/**
+	 * <span class="en-US">AES bytes returned</span>
+	 * <span class="zh-CN">已返回的 AES 分组字节数</span>
+	 */
 	private int aesBytesReturned = 0;
+	/**
+	 * <span class="en-US">Whether the entry uses AES encryption</span>
+	 * <span class="zh-CN">条目是否使用 AES 加密</span>
+	 */
 	private final boolean isAESEncryptedFile;
 
 	/**
@@ -67,6 +107,28 @@ public class PartInputStream extends InputStream {
 		this.isAESEncryptedFile = isAESEncryptedFile;
 	}
 
+	/**
+	 * <h3 class="en-US">Create an initialized PartInputStream</h3>
+	 *
+	 * <h3 class="zh-CN">创建已初始化的 PartInputStream 实例</h3>
+	 *
+	 * @param zipFile <span class="en-US">ZIP file</span>
+	 *                <span class="zh-CN">正在处理的 ZIP 归档</span>
+	 * @param currentIndex <span class="en-US">Current index</span>
+	 *                     <span class="zh-CN">当前分卷索引</span>
+	 * @param seekPosition <span class="en-US">Seek position</span>
+	 *                     <span class="zh-CN">起始读取位置</span>
+	 * @param length <span class="en-US">Length</span>
+	 *               <span class="zh-CN">数据长度（字节）</span>
+	 * @param decryptor <span class="en-US">Decryptor</span>
+	 *                  <span class="zh-CN">条目解密器</span>
+	 * @param isAESEncryptedFile <span class="en-US">Whether the entry uses AES encryption</span>
+	 *                           <span class="zh-CN">条目是否使用 AES 加密</span>
+	 * @return <span class="en-US">Initialized PartInputStream instance</span>
+	 *         <span class="zh-CN">已初始化的 PartInputStream 实例</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
 	public static PartInputStream newInstance(@Nonnull final ZipFile zipFile, final int currentIndex,
 	                                          final long seekPosition, final long length, final Cryptor decryptor,
 	                                          final boolean isAESEncryptedFile)

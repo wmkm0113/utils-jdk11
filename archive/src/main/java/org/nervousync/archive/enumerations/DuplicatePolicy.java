@@ -25,5 +25,19 @@ package org.nervousync.archive.enumerations;
  * @version $Revision: 1.0.0 $ $Date: Oct 26, 2026 09:37:28 $
  */
 public enum DuplicatePolicy {
-	FIRST, LAST, REJECT
+	/**
+	 * <span class="en-US">Use the first occurrence</span>
+	 * <span class="zh-CN">保留首个同名条目</span>
+	 */
+	FIRST,
+	/**
+	 * <span class="en-US">Use the last occurrence</span>
+	 * <span class="zh-CN">保留最后一个同名条目</span>
+	 */
+	LAST,
+	/**
+	 * <span class="en-US">Reject duplicate entry names</span>
+	 * <span class="zh-CN">拒绝重名条目</span>
+	 */
+	REJECT
 }

@@ -29,6 +29,10 @@ import org.nervousync.zip.models.header.LocalFileHeader;
  */
 public class StandardDecryptor implements Cryptor {
 
+	/**
+	 * <span class="en-US">Standard crypto engine</span>
+	 * <span class="zh-CN">传统 ZIP 密码引擎</span>
+	 */
 	private final StandardCryptoEngine standardCryptoEngine;
 
 	/**
@@ -50,6 +54,20 @@ public class StandardDecryptor implements Cryptor {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Create an initialized StandardDecryptor</h3>
+	 *
+	 * <h3 class="zh-CN">创建已初始化的 StandardDecryptor 实例</h3>
+	 *
+	 * @param localFileHeader <span class="en-US">Local file header</span>
+	 *                        <span class="zh-CN">本地文件头</span>
+	 * @param decryptorHeader <span class="en-US">Decryptor header</span>
+	 *                        <span class="zh-CN">传统 ZIP 加密头字节</span>
+	 * @return <span class="en-US">Initialized StandardDecryptor instance</span>
+	 *         <span class="zh-CN">已初始化的 StandardDecryptor 实例</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	public static StandardDecryptor newInstance(final LocalFileHeader localFileHeader, final byte[] decryptorHeader)
 			throws ZipException {
 		if (localFileHeader == null) {

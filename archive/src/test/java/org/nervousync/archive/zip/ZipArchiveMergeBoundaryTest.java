@@ -26,6 +26,7 @@ import org.nervousync.archive.exceptions.ArchiveException;
 import org.nervousync.archive.options.ArchiveOptions;
 import org.nervousync.archive.security.password.PasswordProvider;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,11 +38,30 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.nervousync.archive.zip.ZipMergeTestSupport.*;
 import static org.nervousync.archive.zip.ZipWriteTestSupport.*;
 
-/** Regression tests for target ownership, cross-directory cleanup, and source-session reuse. */
+/**
+ * Regression tests for target ownership, cross-directory cleanup, and source-session reuse.
+ */
 final class ZipArchiveMergeBoundaryTest {
 
 	@TempDir
 	Path directory;
+
+	@Test
+	void bothMergeTargetsReportClosedSessionBeforeCheckingLayout() throws Exception {
+		Path source = this.directory.resolve("single.zip");
+		createJdkArchive(source, contents());
+		ArchiveFile archive = open(source, "r", ZipOptions.newBuilder().build());
+		archive.close();
+
+		Path target = this.directory.resolve("merged.zip");
+		var bytes = new ByteArrayOutputStream();
+		ArchiveException streamFailure = assertThrows(ArchiveException.class, () -> archive.merge(bytes));
+		ArchiveException fileFailure = assertThrows(ArchiveException.class, () -> archive.merge(target));
+		assertEquals(0x0000001A0046L, streamFailure.getErrorCode());
+		assertEquals(streamFailure.getErrorCode(), fileFailure.getErrorCode());
+		assertEquals(0, bytes.size());
+		assertFalse(Files.exists(target));
+	}
 
 	@Test
 	void failedMergePreservesPreExistingTargetBytes() throws Exception {

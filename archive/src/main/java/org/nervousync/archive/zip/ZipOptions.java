@@ -592,7 +592,26 @@ public final class ZipOptions {
 	 * @version $Revision: 1.0.0 $ $Date: Oct 26, 2026 09:37:28 $
 	 */
 	public enum SplitType {
-		NATIVE, NUMBERED, DETECT, FINAL
+		/**
+		 * <span class="en-US">Native</span>
+		 * <span class="zh-CN">ZIP 原生分卷布局</span>
+		 */
+		NATIVE,
+		/**
+		 * <span class="en-US">Numbered</span>
+		 * <span class="zh-CN">编号后缀分卷布局</span>
+		 */
+		NUMBERED,
+		/**
+		 * <span class="en-US">Detect the volume layout</span>
+		 * <span class="zh-CN">自动检测分卷布局</span>
+		 */
+		DETECT,
+		/**
+		 * <span class="en-US">Final ZIP volume</span>
+		 * <span class="zh-CN">最终分卷标记</span>
+		 */
+		FINAL
 	}
 
 	/**

@@ -55,6 +55,30 @@ public final class PKCS12CertificateProvider implements CertificateProvider {
 		this.providers = List.copyOf(providers);
 	}
 
+	/**
+	 * <h3 class="en-US">Load certificate credentials from a PKCS#12 keystore</h3>
+	 *
+	 * <h3 class="zh-CN">从 PKCS#12 密钥库加载证书凭据</h3>
+	 *
+	 * @param path <span class="en-US">Path</span>
+	 *             <span class="zh-CN">路径</span>
+	 * @param storePassword <span class="en-US">Password used to open the keystore</span>
+	 *                      <span class="zh-CN">密钥库密码</span>
+	 * @param keyPassword <span class="en-US">Password used to recover the private key</span>
+	 *                    <span class="zh-CN">私钥密码</span>
+	 * @return <span class="en-US">Certificate provider backed by the loaded keystore</span>
+	 *         <span class="zh-CN">使用已加载密钥库的证书提供者</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 * @throws UnrecoverableKeyException <span class="en-US">If the private key cannot be recovered</span>
+	 *                                   <span class="zh-CN">无法恢复私钥时抛出</span>
+	 * @throws KeyStoreException <span class="en-US">If the keystore cannot be accessed</span>
+	 *                           <span class="zh-CN">无法访问密钥库时抛出</span>
+	 * @throws NoSuchAlgorithmException <span class="en-US">If a required cryptographic algorithm is unavailable</span>
+	 *                                  <span class="zh-CN">所需密码算法不可用时抛出</span>
+	 * @throws CertificateException <span class="en-US">If a certificate cannot be decoded</span>
+	 *                              <span class="zh-CN">无法解析证书时抛出</span>
+	 */
 	public static PKCS12CertificateProvider load(final Path path, final char[] storePassword, final char[] keyPassword)
 			throws IOException, UnrecoverableKeyException, KeyStoreException, NoSuchAlgorithmException, CertificateException {
 		Objects.requireNonNull(path, "path");

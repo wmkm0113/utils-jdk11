@@ -87,11 +87,33 @@ public final class TwofishEncryptionProvider implements EncryptionProvider {
 		return CryptoUtils.TwofishDecryptor("CBC", "NoPadding", sessionKey, ivData);
 	}
 
+	/**
+	 * <h3 class="en-US">Test whether the cipher supports the key length</h3>
+	 *
+	 * <h3 class="zh-CN">检查算法是否支持指定密钥长度</h3>
+	 *
+	 * @param keyBitLength <span class="en-US">Key bit length</span>
+	 *                     <span class="zh-CN">密钥长度（位）</span>
+	 * @return <span class="en-US">Whether the key size is supported</span>
+	 *         <span class="zh-CN">是否支持此密钥长度</span>
+	 */
 	private static boolean supportedKeySize(
 			final int keyBitLength) {
 		return keyBitLength == 128 || keyBitLength == 192 || keyBitLength == 256;
 	}
 
+	/**
+	 * <h3 class="en-US">Validate the cipher parameters</h3>
+	 *
+	 * <h3 class="zh-CN">校验密码算法的参数</h3>
+	 *
+	 * @param key <span class="en-US">Encoded cipher key</span>
+	 *            <span class="zh-CN">编码后的密码算法密钥</span>
+	 * @param iv <span class="en-US">Initialization vector</span>
+	 *           <span class="zh-CN">初始化向量</span>
+	 * @throws CryptoException <span class="en-US">If the cryptographic parameters or cipher operation are invalid</span>
+	 *                         <span class="zh-CN">密码参数无效或密码运算失败时抛出</span>
+	 */
 	private static void validate(final byte[] key, final byte[] iv) throws CryptoException {
 		if (key == null || !supportedKeySize(key.length * Byte.SIZE)
 				|| iv == null || iv.length != BLOCK_SIZE) {

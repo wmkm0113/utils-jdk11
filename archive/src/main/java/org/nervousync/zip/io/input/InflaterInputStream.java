@@ -37,10 +37,30 @@ import java.util.zip.Inflater;
  */
 public class InflaterInputStream extends PartInputStream {
 
+	/**
+	 * <span class="en-US">Inflater</span>
+	 * <span class="zh-CN">DEFLATE 解压器</span>
+	 */
 	private final Inflater inflater;
+	/**
+	 * <span class="en-US">Buffer</span>
+	 * <span class="zh-CN">数据缓冲区</span>
+	 */
 	private final byte[] buffer;
+	/**
+	 * <span class="en-US">One byte buffer</span>
+	 * <span class="zh-CN">单字节读取缓冲区</span>
+	 */
 	private final byte[] oneByteBuffer = new byte[1];
+	/**
+	 * <span class="en-US">Write bytes</span>
+	 * <span class="zh-CN">已输出的字节数</span>
+	 */
 	private long writeBytes;
+	/**
+	 * <span class="en-US">Original size</span>
+	 * <span class="zh-CN">未压缩长度（字节）</span>
+	 */
 	private final long originalSize;
 
 	/**
@@ -63,6 +83,30 @@ public class InflaterInputStream extends PartInputStream {
 		this.originalSize = originalSize;
 	}
 
+	/**
+	 * <h3 class="en-US">Create an initialized InflaterInputStream</h3>
+	 *
+	 * <h3 class="zh-CN">创建已初始化的 InflaterInputStream 实例</h3>
+	 *
+	 * @param zipFile <span class="en-US">ZIP file</span>
+	 *                <span class="zh-CN">正在处理的 ZIP 归档</span>
+	 * @param currentIndex <span class="en-US">Current index</span>
+	 *                     <span class="zh-CN">当前分卷索引</span>
+	 * @param seekPosition <span class="en-US">Seek position</span>
+	 *                     <span class="zh-CN">起始读取位置</span>
+	 * @param length <span class="en-US">Length</span>
+	 *               <span class="zh-CN">数据长度（字节）</span>
+	 * @param originalSize <span class="en-US">Original size</span>
+	 *                     <span class="zh-CN">未压缩长度（字节）</span>
+	 * @param decryptor <span class="en-US">Decryptor</span>
+	 *                  <span class="zh-CN">条目解密器</span>
+	 * @param isAESEncryptedFile <span class="en-US">Whether the entry uses AES encryption</span>
+	 *                           <span class="zh-CN">条目是否使用 AES 加密</span>
+	 * @return <span class="en-US">Initialized InflaterInputStream instance</span>
+	 *         <span class="zh-CN">已初始化的 InflaterInputStream 实例</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
 	public static InflaterInputStream newInstance(final ZipFile zipFile, final int currentIndex,
 	                                              final long seekPosition, final long length, final long originalSize,
 	                                              final Cryptor decryptor, final boolean isAESEncryptedFile)
@@ -158,11 +202,29 @@ public class InflaterInputStream extends PartInputStream {
 		super.close();
 	}
 
+	/**
+	 * <h3 class="en-US">Finish reading the compressed entry</h3>
+	 *
+	 * <h3 class="zh-CN">完成压缩条目的解码</h3>
+	 *
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void finishInflating() throws IOException, ZipException {
 		super.seekToEnd();
 		this.checkAndReadAESMacBytes();
 	}
 
+	/**
+	 * <h3 class="en-US">Supply compressed input to the inflater</h3>
+	 *
+	 * <h3 class="zh-CN">向解压器补充压缩数据</h3>
+	 *
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
 	private void fill() throws IOException {
 		int length = super.read(this.buffer, 0, this.buffer.length);
 		if (length <= Globals.INITIALIZE_INT_VALUE) {

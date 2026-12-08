@@ -129,10 +129,20 @@ public final class StandardCryptoEngine extends CryptoEngine {
 		return this.headerBytes;
 	}
 
+	/**
+	 * <h3 class="en-US">Save the current ZipCrypto keys</h3>
+	 *
+	 * <h3 class="zh-CN">保存当前 ZipCrypto 密钥状态</h3>
+	 */
 	public void mark() {
 		this.markedKeys = this.keys.clone();
 	}
 
+	/**
+	 * <h3 class="en-US">Restore the saved ZipCrypto keys</h3>
+	 *
+	 * <h3 class="zh-CN">恢复已保存的 ZipCrypto 密钥状态</h3>
+	 */
 	public void reset() {
 		int i = 0;
 		for (int key : this.markedKeys) {
@@ -142,6 +152,16 @@ public final class StandardCryptoEngine extends CryptoEngine {
 		this.markedKeys = null;
 	}
 
+	/**
+	 * <h3 class="en-US">Encrypt a byte and advance the ZipCrypto keys</h3>
+	 *
+	 * <h3 class="zh-CN">加密一个字节并更新 ZipCrypto 密钥</h3>
+	 *
+	 * @param b <span class="en-US">Plaintext byte</span>
+	 *          <span class="zh-CN">明文字节</span>
+	 * @return <span class="en-US">Encrypted byte</span>
+	 *         <span class="zh-CN">密文字节</span>
+	 */
 	private byte encryptByte(final byte b) {
 		byte temp = (byte) (b ^ this.processByte() & 0xFF);
 		this.updateKeys(b);
@@ -172,6 +192,14 @@ public final class StandardCryptoEngine extends CryptoEngine {
 		RawUtils.clear(this.headerBytes);
 	}
 
+	/**
+	 * <h3 class="en-US">Initialize the ZipCrypto keys from the password</h3>
+	 *
+	 * <h3 class="zh-CN">使用密码初始化 ZipCrypto 密钥</h3>
+	 *
+	 * @param password <span class="en-US">Password</span>
+	 *                 <span class="zh-CN">用于条目加密或解密的密码</span>
+	 */
 	private void initKey(final byte[] password) {
 		this.keys[0] = 0x12345678;
 		this.keys[1] = 0x23456789;
@@ -203,6 +231,18 @@ public final class StandardCryptoEngine extends CryptoEngine {
 		this.keys[2] = crc32(this.keys[2], (byte) (this.keys[1] >> 24));
 	}
 
+	/**
+	 * <h3 class="en-US">Update the CRC state with one byte</h3>
+	 *
+	 * <h3 class="zh-CN">用一个字节更新 CRC 状态</h3>
+	 *
+	 * @param currentCrc <span class="en-US">Current CRC</span>
+	 *                   <span class="zh-CN">当前 CRC 状态</span>
+	 * @param b <span class="en-US">Next input byte</span>
+	 *          <span class="zh-CN">下一个输入字节</span>
+	 * @return <span class="en-US">Updated CRC state</span>
+	 *         <span class="zh-CN">更新后的 CRC 状态</span>
+	 */
 	private static int crc32(final int currentCrc, final byte b) {
 		return ((currentCrc >>> 8) ^ CRC_TABLE[(currentCrc ^ b) & 0xFF]);
 	}

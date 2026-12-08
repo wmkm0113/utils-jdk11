@@ -30,7 +30,7 @@ import org.nervousync.archive.data.LocalDataFile;
 import org.nervousync.archive.enumerations.CompressionFraming;
 import org.nervousync.archive.options.ArchiveOptions;
 import org.nervousync.archive.options.ExtractOptions;
-import org.nervousync.archive.tar.io.TarArchiveInputStream;
+import org.nervousync.archive.tar.io.TarSplitInputStream;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -167,7 +167,7 @@ class TarSplitWriteTest {
 		var discovery = TarOptions.newBuilder().splitArchive(type, splitFirst, "sample\\.[0-9]{6}",
 				Comparator.naturalOrder()).build();
 		try (var file = new LocalDataFile(volumes.get(0).toString(), "r");
-		     var logical = new TarArchiveInputStream(file, codec, discovery, StandardCharsets.UTF_8)) {
+		     var logical = new TarSplitInputStream(file, codec, discovery, StandardCharsets.UTF_8)) {
 			byte[] bytes = logical.readAllBytes();
 			assertEquals(0, bytes.length % 512);
 			assertArrayEquals(new byte[1024], Arrays.copyOfRange(bytes, bytes.length - 1024, bytes.length));

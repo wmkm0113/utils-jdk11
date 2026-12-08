@@ -36,6 +36,7 @@ import org.nervousync.archive.security.password.PasswordRequest;
 import org.nervousync.archive.zip.ZipAdaptor;
 import org.nervousync.archive.zip.ZipOptions;
 import org.nervousync.archive.zip.crypto.ZipCrypto;
+import org.nervousync.archive.zip.io.BoundedInputStream;
 import org.nervousync.archive.zip.io.ZipEntryOutputStream;
 import org.nervousync.archive.zip.crypto.aes.AesOutputStream;
 import org.nervousync.archive.zip.crypto.standard.StandardOutputStream;
@@ -52,6 +53,7 @@ import org.nervousync.utils.commons.RawUtils;
 import org.nervousync.utils.commons.StringUtils;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -159,12 +161,75 @@ public final class ZipEntryResourceWriter implements ResourceWriter {
 	public ZipEntryResourceWriter(final ZipAdaptor adaptor, final Path tempDirectory, final ArchiveOptions options,
 	                              final ZipOptions zipOptions, final String entryPath, final String comment)
 			throws IOException {
+		this(Files.createTempFile(tempDirectory, "entry-", ".bin"), adaptor, options, zipOptions, entryPath, comment);
+	}
+
+	/**
+	 * <h3 class="en-US">Private constructor method for the ZIP entry resource writer implement class</h3>
+	 * <h3 class="zh-CN">ZIP 条目资源写入器实现类的私有构造方法</h3>
+	 *
+	 * @param temporaryFile <span class="en-US">Temporary directory</span>
+	 *                      <span class="zh-CN">临时目录</span>
+	 * @param adaptor       <span class="en-US">Zip adaptor</span>
+	 *                      <span class="zh-CN">Zip 适配器</span>
+	 * @param options       <span class="en-US">Archive options</span>
+	 *                      <span class="zh-CN">归档选项</span>
+	 * @param zipOptions    <span class="en-US">Zip options</span>
+	 *                      <span class="zh-CN">Zip 选项</span>
+	 * @param entryPath     <span class="en-US">The entry path</span>
+	 *                      <span class="zh-CN">条目路径</span>
+	 * @param comment       <span class="en-US">Comment string</span>
+	 *                      <span class="zh-CN">批注信息</span>
+	 */
+	private ZipEntryResourceWriter(final Path temporaryFile, final ZipAdaptor adaptor, final ArchiveOptions options,
+	                               final ZipOptions zipOptions, final String entryPath, final String comment) {
 		this.adaptor = adaptor;
-		this.temporaryFile = Files.createTempFile(tempDirectory, "entry-", ".bin");
+		this.temporaryFile = temporaryFile;
 		this.options = options;
 		this.zipOptions = zipOptions;
 		this.entryPath = entryPath;
 		this.comment = StringUtils.isEmpty(comment) ? Globals.DEFAULT_VALUE_STRING : comment;
+	}
+
+	/**
+	 * <h3 class="en-US">Stage encoded file contents and determine the local header.</h3>
+	 * <h3 class="zh-CN">暂存编码后的文件内容并生成本地文件头。</h3>
+	 *
+	 * @param payload    <span class="en-US">Existing temporary file owned by the caller.</span>
+	 *                   <span class="zh-CN">调用方创建并清理的临时文件。</span>
+	 * @param path       <span class="en-US">Validated ZIP entry name.</span>
+	 *                   <span class="zh-CN">已校验的 ZIP 条目名。</span>
+	 * @param entry      <span class="en-US">File metadata.</span>
+	 *                   <span class="zh-CN">文件元数据。</span>
+	 * @param input      <span class="en-US">Caller-owned source.</span>
+	 *                   <span class="zh-CN">调用方持有的输入流。</span>
+	 * @param options    <span class="en-US">Archive encoding and credentials.</span>
+	 *                   <span class="zh-CN">归档字符集及凭据配置。</span>
+	 * @param zipOptions <span class="en-US">ZIP encoding options.</span>
+	 *                   <span class="zh-CN">ZIP 编码配置。</span>
+	 * @return <span class="en-US">Completed local header for the staged payload.</span>
+	 * <span class="zh-CN">对应暂存数据的本地文件头。</span>
+	 * @throws IOException <span class="en-US">If the source size differs or encoding fails.</span>
+	 *                     <span class="zh-CN">长度不符或编码失败时抛出。</span>
+	 */
+	public static LocalFileHeader encodeFile(final Path payload, final String path, final ArchiveEntry entry,
+	                                         final InputStream input, final ArchiveOptions options,
+	                                         final ZipOptions zipOptions) throws IOException {
+		try (ZipEntryResourceWriter writer = new ZipEntryResourceWriter(payload, null, options, zipOptions,
+				path, Globals.DEFAULT_VALUE_STRING)) {
+			try (OutputStream body = writer.openStream(entry)) {
+				long size = entry.getUncompressedSize();
+				if (size < 0L) {
+					input.transferTo(body);
+				} else {
+					new BoundedInputStream(input, size, false).transferTo(body);
+					if (input.read() != -1) {
+						throw new IOException("ZIP entry exceeds declared size: " + path);
+					}
+				}
+			}
+			return writer.fileHeader();
+		}
 	}
 
 	@Override
@@ -234,7 +299,9 @@ public final class ZipEntryResourceWriter implements ResourceWriter {
 				this.strongEncryptionInfo = ((StrongOutputStream) outputStream).getEncryptionInfo();
 			} else if (encryptionMethod != ZipGlobals.ENC_NO_ENCRYPTION) {
 				PasswordRequest request =
-						new PasswordRequest(PasswordPurpose.WRITE_ENTRY, this.adaptor.getFilePath(), this.entryPath, 1);
+						new PasswordRequest(PasswordPurpose.WRITE_ENTRY,
+								this.adaptor == null ? Globals.DEFAULT_VALUE_STRING : this.adaptor.getFilePath(),
+								this.entryPath, 1);
 
 				byte[] passwordBytes = null;
 				char[] password = null;

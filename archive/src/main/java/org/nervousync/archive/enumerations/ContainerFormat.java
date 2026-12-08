@@ -25,5 +25,19 @@ package org.nervousync.archive.enumerations;
  * @version $Revision: 1.0.0 $ $Date: Oct 26, 2026 09:37:28 $
  */
 public enum ContainerFormat {
-	ZIP, TAR, SEVEN_Z
+	/**
+	 * <span class="en-US">ZIP</span>
+	 * <span class="zh-CN">ZIP 归档格式</span>
+	 */
+	ZIP,
+	/**
+	 * <span class="en-US">TAR</span>
+	 * <span class="zh-CN">TAR 归档格式</span>
+	 */
+	TAR,
+	/**
+	 * <span class="en-US">Seven z</span>
+	 * <span class="zh-CN">7z 归档格式</span>
+	 */
+	SEVEN_Z
 }

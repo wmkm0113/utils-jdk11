@@ -21,6 +21,7 @@ import jakarta.annotation.Nonnull;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.nervousync.archive.ArchiveEntry;
 import org.nervousync.archive.ArchiveFile;
 import org.nervousync.archive.commons.TarGlobals;
 import org.nervousync.archive.data.LocalDataFile;
@@ -37,6 +38,7 @@ import org.nervousync.utils.commons.StringUtils;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -44,6 +46,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.zip.GZIPInputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -417,7 +420,7 @@ class UstarHeaderWriterTest {
 					fail("Expected the index to reject the declared size before reading the body");
 				}
 			});
-			assertEquals("TAR index limit exceeded at " + name, failure.getMessage());
+			assertEquals("TAR entry limit exceeded at " + name, failure.getMessage());
 		}
 	}
 
@@ -459,6 +462,175 @@ class UstarHeaderWriterTest {
 		assertEquals(seconds >= 0 && seconds <= MAX_OCTAL_11 ? seconds : 0, header.getLastModified());
 		try (var input = new TarArchiveInputStream(new ByteArrayInputStream(blocks))) {
 			assertEquals(time, input.getNextEntry().getLastModifiedTime().toInstant());
+		}
+	}
+
+	@Test
+	void finishesEmptyGzipTarWithoutClosingDestination() throws IOException {
+		var destination = new ByteArrayOutputStream() {
+			@Override
+			public void close() {
+				fail("TAR writer closed the caller's output stream");
+			}
+		};
+
+		byte[] finishedArchive;
+		try (var tar = new TarArchiveOutputStream(destination, ArchiveOptions.newBuilder().build(),
+				TarOptions.newBuilder().build(), CompressionFraming.GZIP)) {
+			tar.finish();
+			finishedArchive = destination.toByteArray();
+
+			try (var gzip = new GZIPInputStream(new ByteArrayInputStream(finishedArchive))) {
+				assertArrayEquals(new byte[2 * TarGlobals.LENGTH], gzip.readAllBytes());
+			}
+
+			tar.finish();
+			assertArrayEquals(finishedArchive, destination.toByteArray());
+		}
+
+		assertArrayEquals(finishedArchive, destination.toByteArray());
+	}
+
+	@Test
+	void writesKnownSizeEntriesToDestination() throws Exception {
+		byte[][] bodies = {new byte[513], {7, 8, 9}};
+		Arrays.fill(bodies[0], (byte) 0xA5);
+		var destination = new ByteArrayOutputStream();
+
+		try (var tar = new TarArchiveOutputStream(destination, ArchiveOptions.newBuilder().build(),
+				TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+			for (int i = 0; i < bodies.length; i++) {
+				var entry = ArchiveEntry.newBuilder()
+						.entryPath("file-" + i)
+						.entryType(EntryType.FILE)
+						.uncompressedSize(bodies[i].length)
+						.unixMode(0644)
+						.build();
+				tar.writeEntry(entry, new ByteArrayInputStream(bodies[i]));
+			}
+			tar.finish();
+		}
+
+		try (var input = new TarArchiveInputStream(new ByteArrayInputStream(destination.toByteArray()))) {
+			for (int i = 0; i < bodies.length; i++) {
+				var entry = input.getNextEntry();
+				assertNotNull(entry);
+				assertEquals("file-" + i, entry.getName());
+				assertEquals(bodies[i].length, entry.getSize());
+				assertArrayEquals(bodies[i], input.readAllBytes());
+			}
+			assertNull(input.getNextEntry());
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {2, 4})
+	void rejectsEntryLengthMismatch(int actualSize) throws Exception {
+		byte[] source = Arrays.copyOf(new byte[]{11, 22, 33, 44}, actualSize);
+		var entry = ArchiveEntry.newBuilder().entryPath("data.bin")
+				.entryType(EntryType.FILE).uncompressedSize(3)
+				.lastModified(Instant.EPOCH).unixMode(0644).build();
+		var destination = new ByteArrayOutputStream();
+		byte[] partial;
+
+		try (var tar = new TarArchiveOutputStream(destination, ArchiveOptions.newBuilder().build(),
+				TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+			var input = new ByteArrayInputStream(source);
+			if (actualSize < 3) {
+				assertThrows(EOFException.class, () -> tar.writeEntry(entry, input));
+			} else {
+				assertThrows(IOException.class, () -> tar.writeEntry(entry, input));
+			}
+
+			partial = destination.toByteArray();
+			int bodyBytes = partial.length - TarGlobals.LENGTH;
+			if (actualSize < 3) {
+				assertTrue(bodyBytes >= 0 && bodyBytes <= actualSize);
+			} else {
+				assertEquals(3, bodyBytes);
+			}
+			assertArrayEquals(Arrays.copyOf(source, bodyBytes),
+					Arrays.copyOfRange(partial, TarGlobals.LENGTH, partial.length));
+
+			assertThrows(IOException.class, tar::finish);
+			assertThrows(IOException.class,
+					() -> tar.writeEntry(entry, new ByteArrayInputStream(new byte[3])));
+		}
+
+		assertArrayEquals(partial, destination.toByteArray());
+	}
+
+	@Test
+	void writesEntryWithUnknownSize() throws Exception {
+		byte[] payload = new byte[513];
+		Arrays.fill(payload, (byte) 0xA5);
+		var entry = ArchiveEntry.newBuilder()
+				.entryPath("payload.bin")
+				.entryType(EntryType.FILE)
+				.unixMode(0644)
+				.build();
+
+		var source = new ByteArrayInputStream(payload) {
+			@Override
+			public int available() {
+				return 0;
+			}
+
+			@Override
+			public void close() {
+				fail("TAR writer closed the caller's input stream");
+			}
+		};
+
+		var destination = new ByteArrayOutputStream();
+		try (var tar = new TarArchiveOutputStream(destination, ArchiveOptions.newBuilder().build(),
+				TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+			tar.writeEntry(entry, source);
+			tar.finish();
+		}
+
+		try (var tar = new TarArchiveInputStream(new ByteArrayInputStream(destination.toByteArray()))) {
+			var member = tar.getNextEntry();
+			assertNotNull(member);
+			assertEquals("payload.bin", member.getName());
+			assertEquals(payload.length, member.getSize());
+			assertArrayEquals(payload, tar.readAllBytes());
+			assertNull(tar.getNextEntry());
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(longs = {2048, -1})
+	void writesGzipMemberToRawTar(long declaredSize) throws Exception {
+		byte[] original = new byte[2048];
+		Arrays.fill(original, (byte) 'A');
+		var entry = ArchiveEntry.newBuilder()
+				.entryPath("data.bin")
+				.entryType(EntryType.FILE)
+				.uncompressedSize(declaredSize)
+				.build();
+
+		var options = TarOptions.newBuilder().compression(CompressionFraming.GZIP, 6).build();
+		var destination = new ByteArrayOutputStream();
+
+		try (var tar = new TarArchiveOutputStream(destination, ArchiveOptions.newBuilder().build(),
+				options, CompressionFraming.RAW)) {
+			tar.writeEntry(entry, new ByteArrayInputStream(original));
+			tar.finish();
+		}
+
+		try (var tar = new TarArchiveInputStream(new ByteArrayInputStream(destination.toByteArray()))) {
+			var member = tar.getNextEntry();
+			assertNotNull(member);
+			assertEquals("data.bin", member.getName());
+			assertTrue(member.getSize() > 0 && member.getSize() < original.length);
+
+			byte[] stored = tar.readAllBytes();
+			assertEquals(member.getSize(), stored.length);
+			try (var gzip = new GZIPInputStream(new ByteArrayInputStream(stored))) {
+				assertArrayEquals(original, gzip.readAllBytes());
+			}
+			assertNull(tar.getNextEntry());
 		}
 	}
 

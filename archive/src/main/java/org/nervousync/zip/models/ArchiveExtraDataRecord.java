@@ -22,8 +22,20 @@ package org.nervousync.zip.models;
  */
 public final class ArchiveExtraDataRecord {
 
+	/**
+	 * <span class="en-US">Signature</span>
+	 * <span class="zh-CN">ZIP 记录签名</span>
+	 */
 	private int signature;
+	/**
+	 * <span class="en-US">Extra field length</span>
+	 * <span class="zh-CN">扩展字段字节数</span>
+	 */
 	private int extraFieldLength;
+	/**
+	 * <span class="en-US">Extra field data</span>
+	 * <span class="zh-CN">扩展字段的原始数据</span>
+	 */
 	private String extraFieldData;
 
 	/**

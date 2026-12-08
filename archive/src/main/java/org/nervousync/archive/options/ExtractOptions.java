@@ -97,10 +97,28 @@ public final class ExtractOptions {
 		this.continueOnError = builder.continueOnError;
 	}
 
+	/**
+	 * <h3 class="en-US">Create an extraction options builder</h3>
+	 *
+	 * <h3 class="zh-CN">创建解压选项构建器</h3>
+	 *
+	 * @return <span class="en-US">Builder for the extraction options</span>
+	 *         <span class="zh-CN">解压选项构建器</span>
+	 */
 	public static Builder newBuilder() {
 		return newBuilder(DEFAULT);
 	}
 
+	/**
+	 * <h3 class="en-US">Create an extraction options builder</h3>
+	 *
+	 * <h3 class="zh-CN">创建解压选项构建器</h3>
+	 *
+	 * @param options <span class="en-US">Options controlling this operation</span>
+	 *                <span class="zh-CN">操作使用的配置</span>
+	 * @return <span class="en-US">Builder for the extraction options</span>
+	 *         <span class="zh-CN">解压选项构建器</span>
+	 */
 	public static Builder newBuilder(final ExtractOptions options) {
 		return new Builder(options);
 	}

@@ -454,6 +454,18 @@ public final class ArchiveLimit {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Validate a positive archive limit</h3>
+	 *
+	 * <h3 class="zh-CN">校验归档限额是否大于零</h3>
+	 *
+	 * @param value <span class="en-US">Limit to validate</span>
+	 *              <span class="zh-CN">待校验的限额</span>
+	 * @param name <span class="en-US">Name</span>
+	 *             <span class="zh-CN">限额名称</span>
+	 * @return <span class="en-US">The validated value</span>
+	 *         <span class="zh-CN">已通过校验的限额值</span>
+	 */
 	private static long requirePositive(final long value, final String name) {
 		if (value <= 0L) {
 			throw new IllegalArgumentException(name + " must be positive");

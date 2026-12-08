@@ -123,6 +123,16 @@ public abstract class CryptoInputStream<T extends CryptoEngine> extends Abstract
 		return totalRead == 0 ? -1 : totalRead;
 	}
 
+	/**
+	 * <h3 class="en-US">Make decrypted output available for reading</h3>
+	 *
+	 * <h3 class="zh-CN">准备可供读取的解密数据</h3>
+	 *
+	 * @return <span class="en-US">Whether decrypted output is available</span>
+	 *         <span class="zh-CN">是否有可读取的解密数据</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
 	private boolean prepareOutput() throws IOException {
 		while (this.outputPosition >= this.outputBuffer.length) {
 			this.releaseOutputBuffer();
@@ -159,9 +169,22 @@ public abstract class CryptoInputStream<T extends CryptoEngine> extends Abstract
 		return true;
 	}
 
+	/**
+	 * <h3 class="en-US">Perform final checks after the cipher finishes</h3>
+	 *
+	 * <h3 class="zh-CN">在密码引擎结束后执行最终检查</h3>
+	 *
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
 	protected void afterEngineFinished() throws IOException {
 	}
 
+	/**
+	 * <h3 class="en-US">Clear the buffered output and reset its cursor</h3>
+	 *
+	 * <h3 class="zh-CN">清除输出缓冲区并重置读取位置</h3>
+	 */
 	private void releaseOutputBuffer() {
 		RawUtils.clear(this.outputBuffer);
 		this.outputBuffer = CryptoEngine.EMPTY_BYTES.clone();

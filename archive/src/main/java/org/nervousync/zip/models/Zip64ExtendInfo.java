@@ -26,11 +26,35 @@ import org.nervousync.commons.Globals;
  */
 public final class Zip64ExtendInfo {
 
+	/**
+	 * <span class="en-US">Header</span>
+	 * <span class="zh-CN">扩展记录头部</span>
+	 */
 	private int header = Globals.DEFAULT_VALUE_INT;
+	/**
+	 * <span class="en-US">Size</span>
+	 * <span class="zh-CN">大小（字节）</span>
+	 */
 	private int size = Globals.DEFAULT_VALUE_INT;
+	/**
+	 * <span class="en-US">Compressed size</span>
+	 * <span class="zh-CN">压缩后长度（字节）</span>
+	 */
 	private long compressedSize = Globals.DEFAULT_VALUE_LONG;
+	/**
+	 * <span class="en-US">Original size</span>
+	 * <span class="zh-CN">未压缩长度（字节）</span>
+	 */
 	private long originalSize = Globals.DEFAULT_VALUE_LONG;
+	/**
+	 * <span class="en-US">Offset local header</span>
+	 * <span class="zh-CN">本地文件头偏移量</span>
+	 */
 	private long offsetLocalHeader = Globals.DEFAULT_VALUE_LONG;
+	/**
+	 * <span class="en-US">Disk number start</span>
+	 * <span class="zh-CN">条目起始分卷编号</span>
+	 */
 	private long diskNumberStart = Globals.DEFAULT_VALUE_LONG;
 
 	/**

@@ -24,9 +24,25 @@ package org.nervousync.zip.models.central;
  */
 public final class Zip64EndCentralDirectoryLocator {
 
+	/**
+	 * <span class="en-US">Signature</span>
+	 * <span class="zh-CN">ZIP 记录签名</span>
+	 */
 	private long signature;
+	/**
+	 * <span class="en-US">Index of ZIP64 end of central directory record</span>
+	 * <span class="zh-CN">ZIP64 中央目录结束记录所在分卷编号</span>
+	 */
 	private long indexOfZip64EndOfCentralDirectoryRecord;
+	/**
+	 * <span class="en-US">Byte offset of the ZIP64 end of central directory</span>
+	 * <span class="zh-CN">ZIP64 中央目录结束记录的偏移量</span>
+	 */
 	private long offsetZip64EndOfCentralDirectoryRecord;
+	/**
+	 * <span class="en-US">Total number of discs</span>
+	 * <span class="zh-CN">分卷总数</span>
+	 */
 	private long totalNumberOfDiscs;
 
 	/**

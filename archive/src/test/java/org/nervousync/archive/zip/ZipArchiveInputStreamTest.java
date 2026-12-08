@@ -1,110 +1,125 @@
-/*
- * Licensed to the Nervousync Studio (NSYC) under one or more
- * contributor license agreements. See the NOTICE file distributed with
- * this work for additional information regarding copyright ownership.
- * The ASF licenses this file to You under the Apache License, Version 2.0
- * (the "License"); you may not use this file except in compliance with
- * the License.  You may obtain a copy of the License at
- *
- *      http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
 package org.nervousync.archive.zip;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.nervousync.archive.data.LocalDataFile;
+import org.nervousync.archive.ArchiveFile;
+import org.nervousync.archive.options.ArchiveOptions;
 import org.nervousync.archive.zip.io.ZipArchiveInputStream;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Random;
+import java.util.zip.CRC32;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-final class ZipArchiveInputStreamTest {
-
-	@TempDir
-	Path tempDirectory;
+class ZipArchiveInputStreamTest {
+	private static final byte[] FIRST = {1, 2, 3};
+	private static final byte[] SECOND = {4, 5};
 
 	@Test
-	void readsOrdinaryArchiveFromBeginning() throws Exception {
-		Path archive = this.tempDirectory.resolve("ordinary.zip");
-		byte[] expected = {0x11, 0x22, 0x33, 0x44};
-		Files.write(archive, expected);
+	void advancesFromPartiallyReadDeflateEntryToStoredEntry() throws IOException {
+		var source = new FilterInputStream(new ByteArrayInputStream(archive(FIRST, false))) {
+			boolean closed;
 
-		try (ZipArchiveInputStream inputStream =
-				     new ZipArchiveInputStream(new LocalDataFile(archive.toString(), "r"),
-						     ZipOptions.newBuilder().splitArchive(false, -1L).build())) {
+			@Override public boolean markSupported() { return false; }
+			@Override public void reset() { throw new AssertionError("Unexpected reset"); }
+			@Override public void close() throws IOException {
+				closed = true;
+				super.close();
+			}
+		};
+		try (var zip = ArchiveFile.zipStream(source, ArchiveOptions.newBuilder().build())) {
+			var first = zip.getNextEntry();
+			assertEquals("first.bin", first.getEntryPath());
+			assertEquals(-1L, first.getUncompressedSize());
+			assertEquals(1, zip.read());
 
-			assertArrayEquals(expected, inputStream.readNBytes(expected.length));
-			assertEquals(-1, inputStream.read());
+			assertEquals("second.bin", zip.getNextEntry().getEntryPath());
+			assertEquals(FIRST.length, first.getUncompressedSize());
+			assertEquals(crc32(FIRST), first.getCrc32());
+			assertArrayEquals(SECOND, zip.readAllBytes());
+			assertEquals(-1, zip.read());
+			assertNull(zip.getNextEntry());
+			assertNull(zip.getNextEntry());
+		}
+		assertTrue(source.closed);
+	}
+
+	@Test
+	void corruptDescriptorFailsDuringAdvanceAndLeavesReaderFailed() throws IOException {
+		try (var zip = ArchiveFile.zipStream(new ByteArrayInputStream(archive(FIRST, true)))) {
+			assertEquals("first.bin", zip.getNextEntry().getEntryPath());
+			assertEquals(1, zip.read());
+			assertThrows(IOException.class, zip::getNextEntry);
+			assertThrows(IOException.class, zip::read);
+			assertThrows(IOException.class, zip::getNextEntry);
 		}
 	}
 
 	@Test
-	void readsAcrossSplitFileBoundary() throws Exception {
-		Path firstPart = this.tempDirectory.resolve("sample.z01");
-		Path finalPart = this.tempDirectory.resolve("sample.zip");
-
-		Files.write(firstPart, new byte[]{0x01, 0x02});
-		Files.write(finalPart, new byte[]{0x03, 0x04});
-
-		try (ZipArchiveInputStream inputStream =
-				     new ZipArchiveInputStream(new LocalDataFile(finalPart.toString(), "r"),
-						     ZipOptions.newBuilder().splitArchive(true, 2L).build())) {
-
-			assertEquals(4L, inputStream.length());
-			assertEquals(1L, inputStream.lastDiskNumber());
-
-			assertArrayEquals(new byte[]{0x01, 0x02, 0x03, 0x04}, inputStream.readNBytes(4));
-
-			assertEquals(-1, inputStream.read());
+	void acceptsCompressiblePrefixWhenFinalRatioIsWithinLimit() throws IOException {
+		byte[] noise = new byte[65536];
+		new Random(42).nextBytes(noise);
+		byte[] payload = new byte[2 * noise.length];
+		System.arraycopy(noise, 0, payload, noise.length, noise.length);
+		try (var zip = limitedReader(payload)) {
+			var entry = zip.getNextEntry();
+			assertArrayEquals(payload, zip.readAllBytes());
+			assertTrue((double) payload.length / entry.getCompressedSize() < 10);
+			assertEquals("second.bin", zip.getNextEntry().getEntryPath());
 		}
 	}
 
 	@Test
-	void seeksToSpecificSplitPart() throws Exception {
-		Path firstPart = this.tempDirectory.resolve("seek.z01");
-		Path finalPart = this.tempDirectory.resolve("seek.zip");
-
-		Files.write(firstPart, new byte[]{0x10, 0x11});
-		Files.write(finalPart, new byte[]{0x20, 0x21});
-
-		try (ZipArchiveInputStream inputStream =
-				     new ZipArchiveInputStream(new LocalDataFile(finalPart.toString(), "r"),
-						     ZipOptions.newBuilder().splitArchive(true, 2L).build())) {
-
-			inputStream.seek(1L, 1L);
-			assertEquals(0x21, inputStream.read());
-
-			inputStream.seek(0L, 0L);
-			assertEquals(0x10, inputStream.read());
+	void rejectsExcessiveFinalRatioWhenAdvancing() throws IOException {
+		try (var zip = limitedReader(new byte[131072])) {
+			assertEquals("first.bin", zip.getNextEntry().getEntryPath());
+			assertEquals(0, zip.read());
+			assertThrows(IOException.class, zip::getNextEntry);
 		}
 	}
 
-	@Test
-	void operationsAfterCloseThrowIOException() throws Exception {
-		Path archive = this.tempDirectory.resolve("closed.zip");
-		Files.write(archive, new byte[]{0x01, 0x02});
+	private static ZipArchiveInputStream limitedReader(byte[] payload) throws IOException {
+		var options = ArchiveOptions.newBuilder().limitBuilder().maxCompressionRatio(10).confirm().build();
+		return new ZipArchiveInputStream(new ByteArrayInputStream(archive(payload, false)), options);
+	}
 
-		ZipArchiveInputStream inputStream = new ZipArchiveInputStream(new LocalDataFile(archive.toString(), "r"),
-				ZipOptions.newBuilder().splitArchive(false, -1L).build());
+	private static byte[] archive(byte[] first, boolean corruptFirstCrc) throws IOException {
+		var bytes = new ByteArrayOutputStream();
+		int firstEnd;
+		try (var out = new ZipOutputStream(bytes)) {
+			out.putNextEntry(new ZipEntry("first.bin"));
+			out.write(first);
+			out.closeEntry();
+			firstEnd = bytes.size();
 
-		inputStream.close();
+			var stored = new ZipEntry("second.bin");
+			stored.setMethod(ZipEntry.STORED);
+			stored.setSize(SECOND.length);
+			stored.setCrc(crc32(SECOND));
+			out.putNextEntry(stored);
+			out.write(SECOND);
+		}
+		byte[] result = bytes.toByteArray();
+		if (corruptFirstCrc) {
+			// JDK writes a signed 16-byte descriptor for this small DEFLATE entry.
+			int descriptor = firstEnd - 16;
+			assertArrayEquals(new byte[]{0x50, 0x4b, 7, 8},
+					Arrays.copyOfRange(result, descriptor, descriptor + 4));
+			result[descriptor + 4] ^= 1;
+		}
+		return result;
+	}
 
-		assertThrows(IOException.class, inputStream::read);
-		assertThrows(IOException.class, () -> inputStream.read(new byte[1]));
-		assertThrows(IOException.class, () -> inputStream.skip(1L));
-		assertThrows(IOException.class, () -> inputStream.seek(0L, 0L));
-		assertThrows(IOException.class, () -> inputStream.readLastBytes(1));
-
-		// 重复关闭必须保持幂等。
-		assertDoesNotThrow(inputStream::close);
+	private static long crc32(byte[] payload) {
+		CRC32 crc = new CRC32();
+		crc.update(payload);
+		return crc.getValue();
 	}
 }
+

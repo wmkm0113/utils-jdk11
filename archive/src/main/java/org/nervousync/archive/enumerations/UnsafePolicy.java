@@ -25,5 +25,14 @@ package org.nervousync.archive.enumerations;
  * @version $Revision: 1.0.0 $ $Date: Oct 26, 2026 09:37:28 $
  */
 public enum UnsafePolicy {
-	REJECT, SKIP
+	/**
+	 * <span class="en-US">Reject the entry</span>
+	 * <span class="zh-CN">拒绝该条目或操作</span>
+	 */
+	REJECT,
+	/**
+	 * <span class="en-US">Skip</span>
+	 * <span class="zh-CN">跳过不安全的条目</span>
+	 */
+	SKIP
 }

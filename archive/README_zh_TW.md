@@ -145,6 +145,7 @@ import org.nervousync.archive.enumerations.zip.AesVendor;
 import org.nervousync.archive.enumerations.zip.PasswordPurpose;
 import org.nervousync.archive.enumerations.zip.StrongAccessMode;
 import org.nervousync.archive.tar.TarOptions;
+import org.nervousync.archive.tar.io.TarArchiveOutputStream;
 import org.nervousync.archive.zip.ZipOptions.SplitType;
 import org.nervousync.archive.options.ArchiveOptions;
 import org.nervousync.archive.options.ExtractOptions;
@@ -154,6 +155,7 @@ import org.nervousync.archive.security.certificate.PKCS12CertificateProvider;
 import org.nervousync.archive.security.password.PasswordCredentials;
 import org.nervousync.archive.security.password.PasswordProvider;
 import org.nervousync.archive.zip.ZipOptions;
+import org.nervousync.archive.zip.io.ZipArchiveOutputStream;
 import org.nervousync.commons.zip.ZipGlobals;
 import org.nervousync.enumerations.zip.Zip64Mode;
 
@@ -359,12 +361,38 @@ CRC、原始大小、最終儲存大小，而不是要求呼叫者填寫加密�
 epoch 毫秒。需要傳遞時間屬性時優先使用
 `openStream(ArchiveEntry)`。
 
+### 將完整封存檔寫入 OutputStream
+
+以下範例將一般檔案項目（`EntryType.FILE`）寫入呼叫端持有的目的串流，例如 HTTP 回應本文。原始長度已知時可指定，未知時可保留預設值 `-1`。兩個方法分別產生單卷 ZIP 和 gzip 壓縮的 TAR。
+
+```java
+static void writeZip(OutputStream destination, ArchiveEntry entry, InputStream source) throws Exception {
+	try (var zip = new ZipArchiveOutputStream(destination, ArchiveOptions.newBuilder().build(),
+			ZipOptions.newBuilder().build())) {
+		zip.writeEntry(entry, source);
+		zip.finish();
+	}
+}
+
+static void writeTarGz(OutputStream destination, ArchiveEntry entry, InputStream source) throws Exception {
+	try (var tar = new TarArchiveOutputStream(destination, ArchiveOptions.newBuilder().build(),
+			TarOptions.newBuilder().build(), CompressionFraming.GZIP)) {
+		tar.writeEntry(entry, source);
+		tar.finish();
+	}
+}
+```
+
+寫入多個檔案時，在同一個寫入器上逐次呼叫 `writeEntry`，最後呼叫 `finish()`。ZIP 寫入器會逐項暫存編碼後的內容，確定 CRC 和長度後再寫出本機檔案標頭。要產生一般 TAR，請將建構式的壓縮格式改為 `CompressionFraming.RAW`。
+
+`finish()` 成功返回後，目的串流中已有完整封存檔。輸入串流與目的串流均由呼叫端關閉。寫出失敗時，目的串流可能已收到部分位元組；重試時請使用新的目的串流。需要分卷時請使用以檔案為基礎的介面。
+
 ## 查詢與列舉項目
 
 `ArchiveFile.entry(path)` 返回 `Optional<ArchiveEntry>`
 ，適合已知封存檔內路徑的查詢。建立或編輯期間的待提交結果不應透過舊的目錄索引判斷，提交後重新開啟可讀取最終狀態。
 
-工作階段 API 支援依已知路徑查詢項目。ZIP 與 TAR 均未提供公開的項目迭代器。若要解開整個封存檔，請呼叫 `extract(...)`。ZIP 中央目錄由 `ZipAdaptor` 在內部解析。
+`archive.entryList()` 傳回獨立的 `List<String>`，依 ZIP 中央目錄順序或 TAR 成員順序列出索引路徑，包含明確建立的目錄並保留同名項目。呼叫端可以排序或修改這份副本。使用 `entry(path)` 可取得依名稱選取的項目中繼資料。
 
 ## 讀取與解壓縮
 
@@ -455,9 +483,7 @@ static ZipOptions compressionOptions(CompressionAlgorithm algorithm, int level) 
 
 static void createBzip2Zip(Path target, Path source) throws Exception {
 	writeArchive(target, ArchiveOptions.newBuilder().build(),
-			compressionOptions(CompressionAlgorithm.BZIP2, 9), archive -> {
-				archive.addFile("data/payload.bin", source.toString(), "BZip2 資料");
-			});
+			compressionOptions(CompressionAlgorithm.BZIP2, 9), archive -> archive.addFile("data/payload.bin", source.toString(), "BZip2 資料"));
 }
 ```
 
@@ -808,6 +834,8 @@ static void mergeSplitZip(Path sourceVolume, Path target,
 }
 ```
 
+若要將合併後的 ZIP 直接寫入 HTTP 回應本文等目的串流，可將呼叫端持有的 `OutputStream` 傳給 `archive.merge(destination)`。合併成功後目的串流已刷新，仍由呼叫端關閉。發生例外時，目的串流可能已收到部分封存資料，重試時請使用新的目的串流。
+
 來源必須是分卷壓縮檔。可以在唯讀工作階段呼叫，來源分卷保持保留；目標應使用獨立路徑，避免與任何來源卷重合。該操作重寫卷號、位移及中央目錄結束記錄，不是簡單拼接
 `.z01` 檔案。
 
@@ -845,10 +873,7 @@ EDIT。用同一路徑寫入新項目可替換原項目，刪除透過
 static void editZip(Path target, Path replacement,
                     ArchiveOptions options, ZipOptions zipOptions) throws Exception {
 	writeArchive(target, options, zipOptions, archive -> {
-		Optional<ArchiveEntry> obsolete = archive.entry("obsolete.txt");
-		if (obsolete.isPresent()) {
-			archive.remove(obsolete.get());
-		}
+		archive.entry("obsolete.txt").ifPresent(archiveEntry -> archive.remove(archiveEntry));
 		archive.addFile("documents/current.txt", replacement.toString(), "替换内容");
 	});
 }
@@ -1072,8 +1097,8 @@ Writer，也不要讓提交、關閉或回復與工作執行緒重疊。失敗�
 
 | 型別                                              | 用途                                                    |
 |---------------------------------------------------|---------------------------------------------------------|
-| `TarArchiveInputStream` / `TarArchiveOutputStream` | 跨分卷及壓縮邊界讀取連續的 TAR 位元組串流，或暫存並明確發布 TAR 輸出 |
-| `ZipArchiveInputStream`                           | 可定位、可跨卷的封存位元組輸入；不是自動逐條解壓縮的 ZIP 流 |
+| `TarSplitInputStream` / `TarArchiveOutputStream` | 跨分卷及壓縮邊界讀取連續的 TAR 位元組串流，或暫存並明確發布 TAR 輸出 |
+| `ZipSplitInputStream`                           | 可定位、可跨卷的封存位元組輸入；不是自動逐條解壓縮的 ZIP 流 |
 | `ZipArchiveOutputStream`                          | 卷切換、標頭完整性邊界、目錄統計、最終卷發佈對映          |
 | `LocalFileHeader` / `GeneralFileHeader`           | 本地頭與中央目錄檔案標頭模型及序列化                      |
 | `EndCentralDirectoryRecord`                       | 普通 EOCD                                               |

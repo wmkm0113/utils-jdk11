@@ -160,7 +160,7 @@ final class ZipArchiveEditTest {
 		createJdkArchive(target, Map.of());
 		try (ZipAdaptor adaptor = new ZipAdaptor(new LocalDataFile(target.toString(), "rw"),
 				archiveOptions(), ZipOptions.newBuilder().build())) {
-			adaptor.commit();
+			adaptor.commit(null);
 			assertThrows(IOException.class, () -> adaptor.openWriter("lost.txt", ""));
 		}
 	}

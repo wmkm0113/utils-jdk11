@@ -21,8 +21,9 @@ import jakarta.annotation.Nonnull;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.nervousync.archive.ArchiveEntry;
 import org.nervousync.archive.ArchiveFile;
+import org.nervousync.archive.DataFile;
 import org.nervousync.archive.adaptor.ArchiveAdaptor;
-import org.nervousync.archive.core.DataFile;
+import org.nervousync.archive.core.CommitListener;
 import org.nervousync.archive.core.ResourceReader;
 import org.nervousync.archive.core.ResourceWriter;
 import org.nervousync.archive.enumerations.*;
@@ -47,9 +48,12 @@ import org.nervousync.archive.security.password.PasswordCredentials;
 import org.nervousync.archive.security.password.PasswordProvider;
 import org.nervousync.archive.security.password.PasswordRequest;
 import org.nervousync.archive.zip.crypto.ZipCrypto;
+import org.nervousync.archive.zip.crypto.aes.AesInputStream;
+import org.nervousync.archive.zip.crypto.standard.StandardInputStream;
 import org.nervousync.archive.zip.crypto.strong.StrongInputStream;
+import org.nervousync.archive.zip.io.AbstractFilterInputStream;
 import org.nervousync.archive.zip.io.BoundedInputStream;
-import org.nervousync.archive.zip.io.ZipArchiveInputStream;
+import org.nervousync.archive.zip.io.ZipSplitInputStream;
 import org.nervousync.archive.zip.io.ZipArchiveOutputStream;
 import org.nervousync.archive.zip.crypto.strong.StrongOutputStream;
 import org.nervousync.archive.zip.models.EntryMetaData;
@@ -69,6 +73,7 @@ import org.nervousync.archive.zip.resource.ZipEntryResourceReader;
 import org.nervousync.archive.zip.resource.ZipEntryResourceWriter;
 import org.nervousync.commons.Globals;
 import org.nervousync.commons.zip.ZipGlobals;
+import org.nervousync.enumerations.archive.OpenMode;
 import org.nervousync.enumerations.zip.Zip64Mode;
 import org.nervousync.exceptions.builder.BuilderException;
 import org.nervousync.utils.commons.*;
@@ -77,6 +82,7 @@ import org.nervousync.utils.logger.LoggerUtils;
 import java.io.*;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.CharBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -105,14 +111,47 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 	 */
 	private static final LoggerUtils.Logger LOGGER = LoggerUtils.getLogger(ZipAdaptor.class);
 
+	/**
+	 * <span class="en-US">Known flags</span>
+	 * <span class="zh-CN">支持的加密标志位掩码</span>
+	 */
 	private static final int KNOWN_FLAGS = 0x0003 | 0x0100 | 0x4000;
 
+	/**
+	 * <span class="en-US">Fixed size</span>
+	 * <span class="zh-CN">固定部分的字节数</span>
+	 */
 	public static final int FIXED_SIZE = 22;
+	/**
+	 * <span class="en-US">Max comment length</span>
+	 * <span class="zh-CN">ZIP 注释的最大字节数</span>
+	 */
 	public static final int MAX_COMMENT_LENGTH = 0xFFFF;
+	/**
+	 * <span class="en-US">Max search length</span>
+	 * <span class="zh-CN">搜索目录结束记录的最大范围</span>
+	 */
 	public static final int MAX_SEARCH_LENGTH = MAX_COMMENT_LENGTH + FIXED_SIZE;
+	/**
+	 * <span class="en-US">Local file header fixed size</span>
+	 * <span class="zh-CN">本地文件头固定部分的字节数</span>
+	 */
 	private static final int LOCAL_FILE_HEADER_FIXED_SIZE = 30;
+	/**
+	 * <span class="en-US">Unicode path extra id</span>
+	 * <span class="zh-CN">Unicode 路径扩展字段标识</span>
+	 */
+	private static final int UNICODE_PATH_EXTRA_ID = 0x7075;
+	/**
+	 * <span class="en-US">Central file header fixed size</span>
+	 * <span class="zh-CN">中央目录文件头固定部分的字节数</span>
+	 */
 	private static final int CENTRAL_FILE_HEADER_FIXED_SIZE = 46;
 
+	/**
+	 * <span class="en-US">Bc provider</span>
+	 * <span class="zh-CN">Bouncy Castle 密码服务提供者</span>
+	 */
 	private static final Provider BC_PROVIDER = new BouncyCastleProvider();
 
 	/**
@@ -134,7 +173,7 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 	 * <span class="en-US">Current archive file input stream</span>
 	 * <span class="zh-CN">当前归档文件输入流</span>
 	 */
-	private final ZipArchiveInputStream inputStream;
+	private final ZipSplitInputStream inputStream;
 	/**
 	 * <span class="en-US">Central directory</span>
 	 * <span class="zh-CN">中央仓库</span>
@@ -176,6 +215,16 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 	 */
 	private final List<String> removeEntries = new ArrayList<>();
 	/**
+	 * <span class="en-US">Rename entries mapping table</span>
+	 * <span class="zh-CN">重命名条目映射表</span>
+	 */
+	private final Map<String, String> renamedEntries = new LinkedHashMap<>();
+	/**
+	 * <span class="en-US">Reserved tree roots</span>
+	 * <span class="zh-CN">为重命名操作预留的子树根路径</span>
+	 */
+	private final Set<String> reservedTreeRoots = new HashSet<>();
+	/**
 	 * <span class="en-US">Session state</span>
 	 * <span class="zh-CN">事务状态</span>
 	 */
@@ -205,7 +254,7 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 		this.dataFile = dataFile;
 		this.options = Objects.requireNonNull(options, "options");
 		this.zipOptions = Objects.requireNonNull(zipOptions, "zipOptions");
-		this.inputStream = new ZipArchiveInputStream(dataFile, zipOptions);
+		this.inputStream = new ZipSplitInputStream(dataFile, zipOptions);
 		if (this.openMode() != OpenMode.CREATE) {
 			try {
 				ArchiveLimit limit = options.getArchiveLimit();
@@ -294,14 +343,21 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 	}
 
 	@Override
-	public void merge(@Nonnull final Path target) throws IOException {
-		if (this.openMode() == OpenMode.CREATE) {
-			throw new ArchiveException(0x0000001A0045L);
+	@Nonnull
+	public List<String> entryList() {
+		if (this.centralDirectory == null) {
+			return new ArrayList<>();
 		}
-		if (!this.inputStream.splitArchive()) {
-			throw new ArchiveException(0x0000001A004BL);
+		List<GeneralFileHeader> headers = this.centralDirectory.getFileHeaders();
+		List<String> paths = new ArrayList<>(headers.size());
+		for (GeneralFileHeader header : headers) {
+			paths.add(safePath(header.getEntryPath()));
 		}
+		return paths;
+	}
 
+	@Override
+	public void merge(@Nonnull final Path target) throws IOException {
 		ZipOptions zipOptions = this.mergeOptions();
 		String targetPath = target.toAbsolutePath().toString();
 		Path current = target.toAbsolutePath().normalize();
@@ -313,16 +369,7 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 			Map<Path, Path> publishFiles;
 			try (DataFile targetFile = this.dataFile.newFile(targetPath, "rw");
 			     ZipArchiveOutputStream outputStream = new ZipArchiveOutputStream(outputDirectory, targetFile, zipOptions)) {
-				Queue<GeneralFileHeader> headerQueue = new ArrayDeque<>();
-				for (GeneralFileHeader generalFileHeader : this.centralDirectory.getFileHeaders()) {
-					LocalFileHeader localFileHeader = this.readLocalFileHeader(generalFileHeader);
-					GeneralFileHeader generalHeader = generalFileHeader.duplicate();
-					LocalFileHeader localHeader = localFileHeader.duplicate();
-					this.copyData(outputStream, generalHeader, localHeader);
-					headerQueue.add(generalHeader);
-				}
-				this.processCentralDirectory(outputStream, headerQueue, zipOptions, false);
-				outputStream.finish();
+				this.writeMergedArchive(outputStream, zipOptions);
 				publishFiles = outputStream.publishFiles();
 			}
 
@@ -331,7 +378,7 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 				originalVolumes.add(target);
 			}
 			try {
-				publishFiles(publishFiles, originalVolumes, outputDirectory.resolve("backup"));
+				this.publishStagedVolumes(publishFiles, originalVolumes, outputDirectory.resolve("backup"));
 			} catch (IOException | RuntimeException | Error e) {
 				preserveRecovery = true;
 				throw e;
@@ -345,6 +392,38 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 				Files.deleteIfExists(target);
 			}
 		}
+	}
+
+	@Override
+	public void merge(@Nonnull final OutputStream destination) throws IOException {
+		ZipOptions zipOptions = this.mergeOptions();
+		// The raw writer borrows the destination. Only a completed merge should flush it.
+		this.writeMergedArchive(new ZipArchiveOutputStream(destination, zipOptions), zipOptions);
+	}
+
+	/**
+	 * <h3 class="en-US">Write the merged archive data to the output stream.</h3>
+	 * <h3 class="zh-CN">将合并归档数据写入输出流。</h3>
+	 *
+	 * @param outputStream <span class="en-US">Destination positioned at the start of the archive. Flushed on success and left open.</span>
+	 *                     <span class="zh-CN">位于归档起点的目标输出流。成功时刷新，由调用方关闭。</span>
+	 * @param zipOptions   <span class="en-US">ZIP options</span>
+	 *                     <span class="zh-CN">ZIP 选项</span>
+	 * @throws IOException <span class="en-US">If merging is unsupported or reading or writing fails. The destination may contain partial output.</span>
+	 *                     <span class="zh-CN">不支持合并或读写失败时抛出。目标流中可能已有部分数据。</span>
+	 */
+	private void writeMergedArchive(final ZipArchiveOutputStream outputStream, final ZipOptions zipOptions)
+			throws IOException {
+		Queue<GeneralFileHeader> headerQueue = new ArrayDeque<>();
+		for (GeneralFileHeader generalFileHeader : this.centralDirectory.getFileHeaders()) {
+			LocalFileHeader localFileHeader = this.readLocalFileHeader(generalFileHeader);
+			GeneralFileHeader generalHeader = generalFileHeader.duplicate();
+			LocalFileHeader localHeader = localFileHeader.duplicate();
+			this.copyData(outputStream, generalHeader, localHeader);
+			headerQueue.add(generalHeader);
+		}
+		this.processCentralDirectory(outputStream, headerQueue, zipOptions, false);
+		outputStream.finish();
 	}
 
 	@Override
@@ -362,12 +441,14 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 	}
 
 	@Override
+	@Nonnull
 	public Optional<ResourceWriter> openWriter(final String entryPath, final String comment) throws IOException {
 		if (OpenMode.READ == this.openMode()) {
 			throw new ArchiveException(0x0000001A0002L);
 		}
 		this.ensureActive();
-		String path = this.checkedEntryPath(entryPath);
+		String path = checkedEntryPath(entryPath);
+		this.ensureRenamePathAvailable(path);
 		ZipEntryResourceWriter writer = this.registerWriters.get(path);
 		if (writer == null) {
 			writer = new ZipEntryResourceWriter(this, this.tempDirectory, this.options,
@@ -417,7 +498,7 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 	 *                     <span class="zh-CN">打开归档文件时出错</span>
 	 */
 	@Nonnull
-	synchronized ZipArchiveInputStream inputStream() throws IOException {
+	synchronized ZipSplitInputStream inputStream() throws IOException {
 		return this.inputStream.newStream();
 	}
 
@@ -741,7 +822,7 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 	 *                     <span class="zh-CN">读取错误或数据异常</span>
 	 */
 	@Nonnull
-	static LocalFileHeader readLocalFileHeader(@Nonnull final ZipArchiveInputStream inputStream,
+	static LocalFileHeader readLocalFileHeader(@Nonnull final ZipSplitInputStream inputStream,
 	                                           @Nonnull final GeneralFileHeader generalFileHeader,
 	                                           @Nonnull final ArchiveOptions options) throws IOException {
 		Objects.requireNonNull(inputStream, "inputStream");
@@ -761,66 +842,15 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 		}
 
 		inputStream.seek(diskNumber, localHeaderOffset);
-		DataInputStream dataInputStream = new DataInputStream(inputStream);
-
-		byte[] fixedHeader = new byte[LOCAL_FILE_HEADER_FIXED_SIZE];
-		dataInputStream.readFully(fixedHeader);
-
-		int signature = RawUtils.readInt(fixedHeader, 0, ByteOrder.LITTLE_ENDIAN);
-
-		if (Integer.toUnsignedLong(signature) != ZipGlobals.LOCSIG) {
-			throw new ArchiveException(0x0000001A000CL, generalFileHeader.getEntryPath());
-		}
-
-		LocalFileHeader fileHeader = new LocalFileHeader();
-
-		fileHeader.setSignature(signature);
+		LocalFileHeader fileHeader =
+				parseLocalHeader(new DataInputStream(inputStream), diskLength - localHeaderOffset, options);
 		fileHeader.setDiskNumberStart(diskNumber);
 		fileHeader.setOffsetLocalHeader(localHeaderOffset);
-
-		fileHeader.setExtractNeeded(RawUtils.readUnsignedShort(fixedHeader, 4, ByteOrder.LITTLE_ENDIAN));
-		fileHeader.setGeneralPurpose(RawUtils.readUnsignedShort(fixedHeader, 6, ByteOrder.LITTLE_ENDIAN));
-		fileHeader.setCompressionMethod(RawUtils.readUnsignedShort(fixedHeader, 8, ByteOrder.LITTLE_ENDIAN));
-		fileHeader.setLastModifiedTime(RawUtils.readUnsignedShort(fixedHeader, 10, ByteOrder.LITTLE_ENDIAN));
-		fileHeader.setLastModifiedDate(RawUtils.readUnsignedShort(fixedHeader, 12, ByteOrder.LITTLE_ENDIAN));
-		fileHeader.setCrc32(RawUtils.readUnsignedInt(fixedHeader, 14, ByteOrder.LITTLE_ENDIAN));
-		fileHeader.setCompressedSize(RawUtils.readUnsignedInt(fixedHeader, 18, ByteOrder.LITTLE_ENDIAN));
-		fileHeader.setUncompressedSize(RawUtils.readUnsignedInt(fixedHeader, 22, ByteOrder.LITTLE_ENDIAN));
 
 		fileHeader.setExternalFileAttr(generalFileHeader.getExternalFileAttr());
 		fileHeader.setMadeVersion(generalFileHeader.getMadeVersion());
 
-		int nameLength = RawUtils.readUnsignedShort(fixedHeader, 26, ByteOrder.LITTLE_ENDIAN);
-		int extraFieldLength = RawUtils.readUnsignedShort(fixedHeader, 28, ByteOrder.LITTLE_ENDIAN);
-
-		long localHeaderSize = Math.addExact(LOCAL_FILE_HEADER_FIXED_SIZE, Math.addExact(nameLength, (long) extraFieldLength));
-		validateHeaderSize(localHeaderSize, options.getArchiveLimit().getMaxHeaderBytes());
-		if (localHeaderSize > (diskLength - localHeaderOffset)) {
-			throw new ArchiveException(0x0000001A001FL, generalFileHeader.getEntryPath());
-		}
-
-		fileHeader.setNameLength(nameLength);
-		fileHeader.setExtraFieldLength(extraFieldLength);
-
-		if (nameLength > 0) {
-			byte[] nameBytes = new byte[nameLength];
-			dataInputStream.readFully(nameBytes);
-			String entryPath = new String(nameBytes, fileHeader.utf8Encoded() ? StandardCharsets.UTF_8 : options.getCharset());
-			if (options.isStrict()) {
-				validateEntryPath(entryPath);
-			}
-			fileHeader.setEntryPath(entryPath);
-		} else {
-			fileHeader.setEntryPath(null);
-		}
-
-		byte[] extraFieldBytes = new byte[extraFieldLength];
-		if (extraFieldLength > 0) {
-			dataInputStream.readFully(extraFieldBytes);
-			fileHeader.setExtraDataRecords(readExtraDataRecords(extraFieldBytes));
-		} else {
-			fileHeader.setExtraDataRecords(Collections.emptyList());
-		}
+		long localHeaderSize = LOCAL_FILE_HEADER_FIXED_SIZE + fileHeader.getNameLength() + fileHeader.getExtraFieldLength();
 
 		readLocalZip64ExtendedInformation(fileHeader, generalFileHeader.getCompressedSize(),
 				generalFileHeader.getUncompressedSize(), options.isStrict());
@@ -884,6 +914,224 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 			fileHeader.setOffsetStartOfData(Math.addExact(localHeaderOffset, localHeaderSize));
 		} catch (ArithmeticException e) {
 			throw new ArchiveException(0x0000001A001FL, e, generalFileHeader.getEntryPath());
+		}
+
+		return fileHeader;
+	}
+
+	/**
+	 * <h3 class="en-US">Open a decoding and verification stream for a ZIP entry</h3>
+	 *
+	 * <h3 class="zh-CN">打开 ZIP 条目的解码与校验输入流</h3>
+	 *
+	 * @param sourceStream <span class="en-US">Source stream</span>
+	 *                     <span class="zh-CN">输入数据流</span>
+	 * @param archivePath <span class="en-US">Archive path</span>
+	 *                    <span class="zh-CN">归档路径</span>
+	 * @param fileHeader <span class="en-US">File header</span>
+	 *                   <span class="zh-CN">ZIP 文件头</span>
+	 * @param options <span class="en-US">Options controlling this operation</span>
+	 *                <span class="zh-CN">操作使用的配置</span>
+	 * @return <span class="en-US">Decoded entry input stream</span>
+	 *         <span class="zh-CN">解码后的条目输入流</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
+	@Nonnull
+	public static InputStream openStream(@Nonnull final InputStream sourceStream, final String archivePath,
+	                                     @Nonnull final LocalFileHeader fileHeader, final ArchiveOptions options)
+			throws IOException {
+		InputStream inputStream = sourceStream;
+		if (fileHeader.encrypted()) {
+			if (fileHeader.encryptionMethod() == ZipGlobals.ENC_METHOD_STRONG) {
+				StrongDecryptionHeader decryptionHeader =
+						ZipCrypto.readStrongDecryptionHeader(new DataInputStream(inputStream),
+								options.getArchiveLimit().getMaxHeaderBytes());
+				inputStream = StrongInputStream.entry(archivePath, fileHeader.getEntryPath(),
+						inputStream, fileHeader.getCompressedSize(), options.getPasswordProvider(),
+						options.getCertificateProvider(),
+						(StrongEncryptionInfo) fileHeader.getEncryptionInfo(), decryptionHeader);
+			} else {
+				PasswordRequest request =
+						new PasswordRequest(PasswordPurpose.READ_ENTRY, archivePath, fileHeader.getEntryPath(), 1);
+				byte[] passwordBytes = null;
+				char[] password = null;
+				try (PasswordCredentials credentials =
+						     options.getPasswordProvider().credentials(request)
+								     .orElseThrow(() ->
+										     new ArchiveException(0x0000001B004CL, fileHeader.getEntryPath()))) {
+					password = credentials.copyPassword();
+					passwordBytes = ZipCrypto.encodePassword(password, credentials.isUtf8Encoding());
+					switch (fileHeader.encryptionMethod()) {
+						case ZipGlobals.ENC_METHOD_AES:
+							inputStream =
+									new AesInputStream(inputStream, (AesEncryptionInfo)
+											fileHeader.getEncryptionInfo(), fileHeader.getCompressedSize(),
+											passwordBytes);
+							break;
+						case ZipGlobals.ENC_METHOD_STANDARD:
+							long storedSize = fileHeader.getCompressedSize();
+							if (storedSize < ZipGlobals.STD_DEC_HDR_SIZE) {
+								throw new ArchiveException(0x0000001A001FL);
+							}
+							byte[] decryptorHeader = new byte[ZipGlobals.STD_DEC_HDR_SIZE];
+							new DataInputStream(inputStream).readFully(decryptorHeader);
+							long encryptedSize = fileHeader.getCompressedSize() - ZipGlobals.STD_DEC_HDR_SIZE;
+							int checkByte = fileHeader.hasDataDescriptor()
+									? (fileHeader.getLastModifiedTime() >>> 8) & 0xFF
+									: (int) ((fileHeader.getCrc32() >>> 24) & 0xFF);
+							inputStream = new StandardInputStream(inputStream, encryptedSize,
+									passwordBytes, decryptorHeader, checkByte);
+							break;
+						case ZipGlobals.ENC_NO_ENCRYPTION:
+							break;
+						default:
+							throw new ArchiveException(0x0000001A0023L);
+					}
+				} finally {
+					RawUtils.clear(password);
+					RawUtils.clear(passwordBytes);
+				}
+			}
+		}
+
+		return decodeEntry(inputStream, fileHeader, options);
+	}
+
+	/** Opens the decompressor and integrity checks on an already decrypted payload. */
+	@Nonnull
+	public static InputStream decodeEntry(InputStream inputStream, final LocalFileHeader fileHeader,
+	                                      final ArchiveOptions options) throws IOException {
+		try {
+			InputStream stream;
+			switch (fileHeader.getCompressionMethod()) {
+				case ZipGlobals.COMP_STORE:
+					stream = inputStream;
+					break;
+				case ZipGlobals.COMP_DEFLATE:
+				case ZipGlobals.COMP_DEFLATE64:
+					stream = new DeflateInputStream(new BufferedInputStream(inputStream, Globals.DEFAULT_BUFFER_SIZE),
+							fileHeader.getCompressionMethod() == ZipGlobals.COMP_DEFLATE64);
+					break;
+				case ZipGlobals.COMP_BZIP2:
+					inputStream = new BufferedInputStream(inputStream, Globals.DEFAULT_BUFFER_SIZE);
+					stream = new BZip2InputStream(inputStream);
+					break;
+				case ZipGlobals.COMP_LZMA:
+					stream = new LZMAInputStream(inputStream, fileHeader.getUncompressedSize(),
+							(fileHeader.getGeneralPurpose() & 0x0002) != 0);
+					break;
+				case ZipGlobals.COMP_XZ:
+					stream = new XZInputStream(inputStream, false);
+					break;
+				default:
+					throw new ArchiveException(0x0000001B004AL, fileHeader.getCompressionMethod());
+			}
+			return new EntryVerificationInputStream(stream, fileHeader.getUncompressedSize(),
+					fileHeader.getCompressedSize(), options.getArchiveLimit(), fileHeader.getCrc32(),
+					options.isVerify() && ZipAdaptor.verifyCRC(fileHeader));
+		} catch (IOException | RuntimeException e) {
+			IOUtils.closeStream(inputStream);
+			throw e;
+		}
+	}
+
+	/**
+	 * <h3 class="en-US">Read a local ZIP file header from the input</h3>
+	 *
+	 * <h3 class="zh-CN">从输入流读取 ZIP 本地文件头</h3>
+	 *
+	 * @param inputStream <span class="en-US">Input stream</span>
+	 *                    <span class="zh-CN">输入数据流</span>
+	 * @param options <span class="en-US">Options controlling this operation</span>
+	 *                <span class="zh-CN">操作使用的配置</span>
+	 * @return <span class="en-US">Parsed local file header</span>
+	 *         <span class="zh-CN">解析后的本地文件头</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
+	@Nonnull
+	public static LocalFileHeader readHeader(final InputStream inputStream, final ArchiveOptions options)
+			throws IOException {
+		LocalFileHeader fileHeader = parseLocalHeader(new DataInputStream(inputStream), Long.MAX_VALUE, options);
+		if (!fileHeader.hasDataDescriptor()) {
+			readLocalZip64ExtendedInformation(fileHeader, fileHeader.getCompressedSize(),
+					fileHeader.getUncompressedSize(), options.isStrict());
+		}
+		readAesEncryptionInformation(fileHeader);
+		return fileHeader;
+	}
+
+	/**
+	 * <h3 class="en-US">Parse a local ZIP header within the available input range</h3>
+	 *
+	 * <h3 class="zh-CN">在可用输入范围内解析 ZIP 本地文件头</h3>
+	 *
+	 * @param inputStream <span class="en-US">Input stream</span>
+	 *                    <span class="zh-CN">输入数据流</span>
+	 * @param available <span class="en-US">Available</span>
+	 *                  <span class="zh-CN">可用输入字节数</span>
+	 * @param options <span class="en-US">Options controlling this operation</span>
+	 *                <span class="zh-CN">操作使用的配置</span>
+	 * @return <span class="en-US">Parsed local file header</span>
+	 *         <span class="zh-CN">解析后的本地文件头</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
+	private static LocalFileHeader parseLocalHeader(@Nonnull final DataInputStream inputStream, final long available,
+	                                                @Nonnull final ArchiveOptions options) throws IOException {
+		byte[] fixedHeader = new byte[LOCAL_FILE_HEADER_FIXED_SIZE];
+		inputStream.readFully(fixedHeader);
+
+		int signature = RawUtils.readInt(fixedHeader, 0, ByteOrder.LITTLE_ENDIAN);
+
+		if (Integer.toUnsignedLong(signature) != ZipGlobals.LOCSIG) {
+			throw new ArchiveException(0x0000001A000CL, "local header");
+		}
+
+		LocalFileHeader fileHeader = new LocalFileHeader();
+
+		fileHeader.setSignature(signature);
+
+		fileHeader.setExtractNeeded(RawUtils.readUnsignedShort(fixedHeader, 4, ByteOrder.LITTLE_ENDIAN));
+		fileHeader.setGeneralPurpose(RawUtils.readUnsignedShort(fixedHeader, 6, ByteOrder.LITTLE_ENDIAN));
+		fileHeader.setCompressionMethod(RawUtils.readUnsignedShort(fixedHeader, 8, ByteOrder.LITTLE_ENDIAN));
+		fileHeader.setLastModifiedTime(RawUtils.readUnsignedShort(fixedHeader, 10, ByteOrder.LITTLE_ENDIAN));
+		fileHeader.setLastModifiedDate(RawUtils.readUnsignedShort(fixedHeader, 12, ByteOrder.LITTLE_ENDIAN));
+		fileHeader.setCrc32(RawUtils.readUnsignedInt(fixedHeader, 14, ByteOrder.LITTLE_ENDIAN));
+		fileHeader.setCompressedSize(RawUtils.readUnsignedInt(fixedHeader, 18, ByteOrder.LITTLE_ENDIAN));
+		fileHeader.setUncompressedSize(RawUtils.readUnsignedInt(fixedHeader, 22, ByteOrder.LITTLE_ENDIAN));
+
+		int nameLength = RawUtils.readUnsignedShort(fixedHeader, 26, ByteOrder.LITTLE_ENDIAN);
+		int extraFieldLength = RawUtils.readUnsignedShort(fixedHeader, 28, ByteOrder.LITTLE_ENDIAN);
+
+		long localHeaderSize = Math.addExact(LOCAL_FILE_HEADER_FIXED_SIZE, Math.addExact(nameLength, (long) extraFieldLength));
+		validateHeaderSize(localHeaderSize, options.getArchiveLimit().getMaxHeaderBytes());
+		if (localHeaderSize > available) {
+			throw new ArchiveException(0x0000001A001FL, "local header");
+		}
+
+		fileHeader.setNameLength(nameLength);
+		fileHeader.setExtraFieldLength(extraFieldLength);
+
+		if (nameLength > 0) {
+			byte[] nameBytes = new byte[nameLength];
+			inputStream.readFully(nameBytes);
+			String entryPath = new String(nameBytes, fileHeader.utf8Encoded() ? StandardCharsets.UTF_8 : options.getCharset());
+			if (options.isStrict()) {
+				validateEntryPath(entryPath);
+			}
+			fileHeader.setEntryPath(entryPath);
+		} else {
+			fileHeader.setEntryPath(null);
+		}
+
+		byte[] extraFieldBytes = new byte[extraFieldLength];
+		if (extraFieldLength > 0) {
+			inputStream.readFully(extraFieldBytes);
+			fileHeader.setExtraDataRecords(readExtraDataRecords(extraFieldBytes));
+		} else {
+			fileHeader.setExtraDataRecords(Collections.emptyList());
 		}
 
 		return fileHeader;
@@ -972,6 +1220,1032 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 		}
 		record.setExtensibleDataSector(Arrays.copyOf(variableData, variableData.length));
 		return null;
+	}
+
+	/**
+	 * <h3 class="en-US">Encode a file and append its local ZIP record.</h3>
+	 * <h3 class="zh-CN">编码文件并追加其 ZIP 本地记录。</h3>
+	 *
+	 * @param output     Archive destination. 归档目标流。
+	 * @param entry      Regular file metadata. 普通文件元数据。
+	 * @param input      Caller-owned file contents. 调用方持有的文件内容输入流。
+	 * @param options    Archive encoding and credentials. 归档字符集及凭据配置。
+	 * @param zipOptions ZIP encoding options. ZIP 编码配置。
+	 * @return Central directory header with the local record offset. 已填入本地记录偏移量的中央目录文件头。
+	 * @throws IOException If the entry cannot be encoded or written. 编码或写入条目失败时抛出。
+	 */
+	public static GeneralFileHeader writeStreamEntry(final ZipArchiveOutputStream output, final ArchiveEntry entry,
+	                                                 final InputStream input, final ArchiveOptions options,
+	                                                 final ZipOptions zipOptions) throws IOException {
+		if (entry.getEntryType() != EntryType.FILE || entry.getUncompressedSize() < -1L) {
+			throw new IOException("Expected a regular ZIP file with a non-negative size or -1");
+		}
+		String path = checkedEntryPath(entry.getEntryPath());
+		Path payload = Files.createTempFile("nervousync-zip-entry-", ".tmp");
+		try (Closeable ignore = () -> Files.deleteIfExists(payload)) {
+			LocalFileHeader header = ZipEntryResourceWriter.encodeFile(payload, path, entry, input, options, zipOptions);
+			return processFile(output, header, options.getCharset(), zipOptions.getZip64Mode(), null);
+		}
+	}
+
+	/**
+	 * <h3 class="en-US">Extract to the target path</h3>
+	 * <h3 class="zh-CN">释放到目标地址</h3>
+	 *
+	 * @param adaptor    <span class="en-US">Zip operator</span>
+	 *                   <span class="zh-CN">Zip 适配器</span>
+	 * @param path       <span class="en-US">The target path</span>
+	 *                   <span class="zh-CN">目标地址</span>
+	 * @param fileHeader <span class="en-US">File header</span>
+	 *                   <span class="zh-CN">文件头</span>
+	 * @param options    <span class="en-US">Extract options</span>
+	 *                   <span class="zh-CN">解压选项</span>
+	 * @throws IOException <span class="en-US">If an error occurs when extract files</span>
+	 *                     <span class="zh-CN">释放文件执行中出错</span>
+	 */
+	public static void extract(@Nonnull final ZipAdaptor adaptor, @Nonnull final Path path,
+	                           @Nonnull final FileHeader fileHeader, @Nonnull final ExtractOptions options)
+			throws IOException {
+		Path root = path.toAbsolutePath().normalize();
+		if (options.isCreateDirectories()) {
+			Files.createDirectories(root);
+		}
+		String normalizedName = fileHeader.getEntryPath().replace('\\', '/');
+		Path target;
+
+		try {
+			target = root.resolve(normalizedName).normalize();
+		} catch (InvalidPathException e) {
+			if (skipUnsafeEntry(options, 0x0000001A0036L, fileHeader.getEntryPath())) {
+				return;
+			}
+			throw e;
+		}
+
+		if (!target.startsWith(root)) {
+			if (options.getUnsafePolicy() == UnsafePolicy.SKIP) {
+				return;
+			}
+			throw new ArchiveException(0x0000001A0034L, fileHeader.getEntryPath());
+		}
+
+		try {
+			switch (fileHeader.entryType()) {
+				case DIRECTORY:
+					if (adaptor.extractDirectory(target, fileHeader, options)) {
+						EntryMetaData.applyBeforePublish(target, fileHeader, options, adaptor.options, adaptor.zipOptions);
+						EntryMetaData.applyDosAttributes(target, fileHeader, options);
+					}
+					break;
+				case FILE:
+					try (ResourceReader reader = adaptor.openReader(fileHeader)) {
+						reader.extract(target, options);
+					} catch (Exception e) {
+						throw (e instanceof IOException) ? (IOException) e : new IOException(e);
+					}
+					break;
+				case SYMBOLIC_LINK:
+					if (options.isAllowSymbolicLinks()) {
+						try (ResourceReader reader = adaptor.openReader(fileHeader)) {
+							adaptor.createLink(target, root, reader, fileHeader, options);
+						} catch (Exception e) {
+							throw (e instanceof IOException) ? (IOException) e : new IOException(e);
+						}
+					} else {
+						if (skipUnsafeEntry(options, 0x0000001A0038L, fileHeader.getEntryPath())) {
+							return;
+						}
+					}
+					break;
+				case HARD_LINK:
+					if (options.isAllowHardLinks()) {
+						adaptor.createLink(target, root, null, fileHeader, options);
+					} else {
+						if (skipUnsafeEntry(options, 0x0000001A0038L, fileHeader.getEntryPath())) {
+							return;
+						}
+					}
+					break;
+				default:
+					throw new ArchiveException(0x0000001A0039L, fileHeader.getEntryPath());
+			}
+		} catch (UnsafeEntryException e) {
+			throw e;
+		} catch (IOException e) {
+			if (!options.isContinueOnError()) {
+				throw e;
+			}
+		}
+	}
+
+	@Override
+	public void extract(final Path path, final ExtractOptions options) throws IOException {
+		if (this.openMode() == OpenMode.CREATE) {
+			throw new ArchiveException(0x0000001A0045L);
+		}
+		Path root = path.toAbsolutePath().normalize();
+		if (options.isCreateDirectories()) {
+			Files.createDirectories(root);
+		}
+
+		TreeMap<Path, GeneralFileHeader> pendingDirectories =
+				new TreeMap<>(Comparator.comparingInt(Path::getNameCount).reversed().thenComparing(Path::toString));
+		LinkedHashMap<Path, GeneralFileHeader> pendingEntries = new LinkedHashMap<>();
+		for (GeneralFileHeader fileHeader : this.centralDirectory.entryHeaders()) {
+			String normalizedName = fileHeader.getEntryPath().replace('\\', '/');
+			Path target;
+
+			try {
+				target = root.resolve(normalizedName).normalize();
+			} catch (InvalidPathException e) {
+				if (skipUnsafeEntry(options, 0x0000001A0036L, fileHeader.getEntryPath())) {
+					continue;
+				}
+				throw e;
+			}
+
+			if (!target.startsWith(root)) {
+				if (options.getUnsafePolicy() == UnsafePolicy.SKIP) {
+					continue;
+				}
+				throw new ArchiveException(0x0000001A0034L, fileHeader.getEntryPath());
+			}
+
+			try {
+				ArchiveFile.validateParentComponents(root, target);
+			} catch (IOException e) {
+				if (options.getUnsafePolicy() == UnsafePolicy.SKIP) {
+					continue;
+				}
+				throw e;
+			}
+
+			try {
+				switch (fileHeader.entryType()) {
+					case DIRECTORY:
+						if (this.extractDirectory(target, fileHeader, options)) {
+							pendingDirectories.put(target, fileHeader);
+						}
+						break;
+					case FILE:
+						try (ResourceReader reader = this.openReader(fileHeader)) {
+							reader.extract(target, options);
+						} catch (Exception e) {
+							throw (e instanceof IOException) ? (IOException) e : new IOException(e);
+						}
+						break;
+					case SYMBOLIC_LINK:
+						if (!options.isAllowSymbolicLinks()) {
+							if (skipUnsafeEntry(options, 0x0000001A0038L, fileHeader.getEntryPath())) {
+								continue;
+							}
+						}
+
+						try (ResourceReader reader = this.openReader(fileHeader)) {
+							this.createLink(target, root, reader, fileHeader, options);
+						} catch (Exception e) {
+							throw (e instanceof IOException) ? (IOException) e : new IOException(e);
+						}
+						break;
+					case HARD_LINK:
+						if (!options.isAllowHardLinks()) {
+							skipUnsafeEntry(options, 0x0000001A0038L, fileHeader.getEntryPath());
+							continue;
+						}
+						pendingEntries.put(target, fileHeader);
+						break;
+					default:
+						throw new ArchiveException(0x0000001A0039L, fileHeader.getEntryPath());
+				}
+			} catch (UnsafeEntryException e) {
+				throw e;
+			} catch (IOException e) {
+				if (!options.isContinueOnError()) {
+					throw e;
+				}
+			}
+		}
+
+		this.extractPendingHardLinks(root, pendingEntries, options);
+
+		for (Map.Entry<Path, GeneralFileHeader> entry : pendingDirectories.entrySet()) {
+			try {
+				EntryMetaData.applyBeforePublish(entry.getKey(), entry.getValue(), options, this.options, this.zipOptions);
+				EntryMetaData.applyDosAttributes(entry.getKey(), entry.getValue(), options);
+			} catch (IOException e) {
+				if (!options.isContinueOnError()) {
+					throw e;
+				}
+			}
+		}
+	}
+
+	@Override
+	public void renameEntry(final String sourcePath, final String targetPath) throws IOException {
+		if (this.openMode() != OpenMode.EDIT) {
+			throw new ArchiveException(0x0000001A0003L);
+		}
+		this.ensureActive();
+		String source = checkedEntryPath(sourcePath);
+		String target = checkedEntryPath(targetPath);
+		if (source.endsWith(ZipGlobals.DEFAULT_ZIP_PAGE_SEPARATOR)) {
+			this.renameTree(source, target);
+			return;
+		}
+		GeneralFileHeader header = this.centralDirectory.header(source);
+		if (header == null || header.entryType() != EntryType.FILE) {
+			throw new IOException("Expected an indexed regular ZIP entry: " + source);
+		}
+		if (source.equals(target)) {
+			return;
+		}
+		if (target.endsWith(ZipGlobals.DEFAULT_ZIP_PAGE_SEPARATOR)
+				|| target.contains("//") || target.equals(".") || target.contains("/./")
+				|| target.startsWith("./") || target.endsWith("/.")) {
+			throw new IOException("Expected a ZIP file path: " + target);
+		}
+		if (this.zip64EndCentralDirectory != null && this.zip64EndCentralDirectory.getProtection() != null) {
+			throw new IOException("Renaming entries with a protected ZIP central directory is unsupported");
+		}
+		this.ensureRenamePathAvailable(source);
+		this.ensureRenamePathAvailable(target);
+		if (this.newEntries.containsKey(source) || this.registerWriters.containsKey(source)
+				|| this.removeEntries.contains(header.getEntryPath())) {
+			throw new IOException("ZIP entry has pending edits: " + source);
+		}
+		for (String removedPath : this.removeEntries) {
+			String path = safePath(removedPath);
+			GeneralFileHeader removedHeader = this.centralDirectory.header(path);
+			if (removedHeader != null && removedHeader.entryType() == EntryType.DIRECTORY) {
+				String prefix = padding(path);
+				if (target.startsWith(prefix)) {
+					throw new IOException("ZIP rename destination is inside a directory pending removal: " + target);
+				}
+			}
+		}
+		for (String existing : this.entries.keySet()) {
+			if (renamePathsConflict(existing, target)) {
+				throw new IOException("ZIP rename destination conflicts with an indexed entry: " + target);
+			}
+		}
+		for (String pending : this.newEntries.keySet()) {
+			if (renamePathsConflict(pending, target)) {
+				throw new IOException("ZIP rename destination conflicts with a pending entry: " + target);
+			}
+		}
+		for (String pending : this.registerWriters.keySet()) {
+			if (renamePathsConflict(pending, target)) {
+				throw new IOException("ZIP rename destination conflicts with a pending writer: " + target);
+			}
+		}
+		for (GeneralFileHeader member : this.centralDirectory.entryHeaders()) {
+			String linkTarget = member.hardLinkTarget(this.options.getCharset());
+			if (linkTarget != null && source.equals(safePath(linkTarget))) {
+				throw new IOException("ZIP entry is the target of an archived hard link: " + source);
+			}
+		}
+		Charset charset = header.utf8Encoded() ? StandardCharsets.UTF_8 : this.options.getCharset();
+		int length = charset.newEncoder().encode(CharBuffer.wrap(target)).remaining();
+		if (length > ZipGlobals.ZIP_16_LIMIT || target.length() > this.options.getArchiveLimit().getMaxNameCharacters()) {
+			throw new IOException("ZIP rename destination exceeds the entry name limit: " + target);
+		}
+		this.renamedEntries.put(header.getEntryPath(), target);
+	}
+
+	/**
+	 * <h3 class="en-US">Stage a ZIP entry subtree rename</h3>
+	 *
+	 * <h3 class="zh-CN">暂存 ZIP 条目子树的重命名操作</h3>
+	 *
+	 * @param source <span class="en-US">Current entry or subtree path</span>
+	 *               <span class="zh-CN">原条目或子树路径</span>
+	 * @param target <span class="en-US">New entry or subtree path</span>
+	 *               <span class="zh-CN">新的条目或子树路径</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
+	private void renameTree(final String source, final String target) throws IOException {
+		if (!target.endsWith(ZipGlobals.DEFAULT_ZIP_PAGE_SEPARATOR)) {
+			throw new IOException("Expected a directory destination ending in /");
+		}
+		for (String root : List.of(source, target)) {
+			if (root.contains("//") || (ZipGlobals.DEFAULT_ZIP_PAGE_SEPARATOR + root).contains("/./")) {
+				throw new IOException("Invalid ZIP directory path: " + root);
+			}
+			this.ensureRenamePathAvailable(root);
+		}
+		if (this.zip64EndCentralDirectory != null && this.zip64EndCentralDirectory.getProtection() != null) {
+			throw new IOException("Protected ZIP central directory");
+		}
+		if (!source.equals(target) && (target.startsWith(source) || source.startsWith(target))) {
+			throw new IOException("Overlapping ZIP directory paths");
+		}
+		for (Collection<String> paths : List.of(this.newEntries.keySet(),
+				this.registerWriters.keySet(), this.removeEntries, this.renamedEntries.keySet(),
+				this.renamedEntries.values())) {
+			for (String raw : paths) {
+				String path = safePath(raw), prefix = padding(path);
+				if (path.startsWith(source) || path.startsWith(target)
+						|| source.startsWith(prefix)
+						|| target.startsWith(prefix)) {
+					throw new IOException("Pending edit overlaps ZIP directory: " + path);
+				}
+			}
+		}
+		Map<String, String> planned = new LinkedHashMap<>();
+		Set<String> destinations = new HashSet<>();
+		for (GeneralFileHeader header : this.centralDirectory.entryHeaders()) {
+			String path = safePath(header.getEntryPath());
+			String link = header.hardLinkTarget(this.options.getCharset());
+			if (link != null && safePath(link).startsWith(source)) {
+				throw new IOException("Directory contains an archived hard-link target: " + link);
+			}
+			if (!path.startsWith(source)) {
+				if (path.startsWith(target) || renamePathsConflict(path, target)
+						|| path.equals(source.substring(0, source.length() - 1))) {
+					throw new IOException("Conflicting ZIP entry: " + path);
+				}
+				continue;
+			}
+			String destination = target + path.substring(source.length());
+			validateEntryPath(destination);
+			Charset charset = header.utf8Encoded() ? StandardCharsets.UTF_8 : this.options.getCharset();
+			if (!destinations.add(destination) || destination.contains("//")
+					|| (ZipGlobals.DEFAULT_ZIP_PAGE_SEPARATOR + destination + ZipGlobals.DEFAULT_ZIP_PAGE_SEPARATOR).contains("/./")
+					|| charset.newEncoder().encode(CharBuffer.wrap(destination)).remaining() > ZipGlobals.ZIP_16_LIMIT
+					|| destination.length() > this.options.getArchiveLimit().getMaxNameCharacters()) {
+				throw new IOException("Invalid or duplicate ZIP destination: " + destination);
+			}
+			planned.put(header.getEntryPath(), destination);
+		}
+		if (planned.isEmpty()) {
+			throw new IOException("Missing ZIP directory: " + source);
+		}
+		if (!source.equals(target)) {
+			this.renamedEntries.putAll(planned);
+			this.reservedTreeRoots.add(source);
+			this.reservedTreeRoots.add(target);
+		}
+	}
+
+	/**
+	 * <h3 class="en-US">Check that the destination path is available for renaming</h3>
+	 *
+	 * <h3 class="zh-CN">检查重命名目标路径是否可用</h3>
+	 *
+	 * @param path <span class="en-US">Path</span>
+	 *             <span class="zh-CN">路径</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
+	private void ensureRenamePathAvailable(final String path) throws IOException {
+		for (String root : this.reservedTreeRoots) {
+			if (path.startsWith(root) || root.startsWith(padding(path))) {
+				throw new IOException("Path overlaps a staged directory rename: " + path);
+			}
+		}
+		for (Map.Entry<String, String> rename : this.renamedEntries.entrySet()) {
+			if (renamePathsConflict(safePath(rename.getKey()), path) || renamePathsConflict(rename.getValue(), path)) {
+				throw new IOException("ZIP entry conflicts with a pending rename: " + path);
+			}
+		}
+	}
+
+	/**
+	 * <h3 class="en-US">Test for a conflict between the existing and proposed paths</h3>
+	 *
+	 * <h3 class="zh-CN">判断已有路径与目标路径是否冲突</h3>
+	 *
+	 * @param existing <span class="en-US">Existing</span>
+	 *                 <span class="zh-CN">已有路径</span>
+	 * @param target <span class="en-US">Destination</span>
+	 *               <span class="zh-CN">目标</span>
+	 * @return <span class="en-US">Whether the two paths conflict</span>
+	 *         <span class="zh-CN">两个路径是否冲突</span>
+	 */
+	private static boolean renamePathsConflict(final String existing, final String target) {
+		if (existing.endsWith(ZipGlobals.DEFAULT_ZIP_PAGE_SEPARATOR)) {
+			return target.equals(existing) || target.equals(existing.substring(0, existing.length() - 1));
+		}
+		return existing.equals(target) || existing.startsWith(padding(target))
+				|| target.startsWith(existing + ZipGlobals.DEFAULT_ZIP_PAGE_SEPARATOR);
+	}
+
+	@Override
+	public void remove(final ArchiveEntry archiveEntry) throws IOException {
+		if (OpenMode.EDIT != this.openMode()) {
+			throw new ArchiveException(0x0000001A0003L);
+		}
+		this.ensureActive();
+		this.ensureRenamePathAvailable(safePath(archiveEntry.getEntryPath()));
+		if (archiveEntry.getEntryType() == EntryType.DIRECTORY) {
+			String prefix = padding(safePath(archiveEntry.getEntryPath()));
+			for (Map.Entry<String, String> rename : this.renamedEntries.entrySet()) {
+				if (safePath(rename.getKey()).startsWith(prefix) || rename.getValue().startsWith(prefix)) {
+					throw new IOException("ZIP directory contains a pending rename: " + prefix);
+				}
+			}
+		}
+		if (!this.removeEntries.contains(archiveEntry.getEntryPath())) {
+			this.removeEntries.add(archiveEntry.getEntryPath());
+			if (archiveEntry.getEntryType() == EntryType.DIRECTORY) {
+				for (String entryPath : this.entries.keySet()) {
+					if (entryPath.startsWith(archiveEntry.getEntryPath()) && !this.removeEntries.contains(entryPath)) {
+						this.removeEntries.add(entryPath);
+					}
+				}
+			}
+		}
+	}
+
+	@Override
+	public void commit(final CommitListener listener) throws IOException {
+		if (this.state == SessionState.COMMITTED) {
+			return;
+		}
+
+		if (OpenMode.READ == this.openMode()) {
+			throw new ArchiveException(0x0000001A0002L);
+		}
+
+		if (this.state != SessionState.ACTIVE) {
+			throw new ArchiveException(0x0000001A0049L, SessionState.ACTIVE, this.state);
+		}
+
+		if (!this.registerWriters.isEmpty()) {
+			throw new ArchiveException(0x0000001A004AL);
+		}
+
+		if (this.openMode != OpenMode.CREATE && this.newEntries.isEmpty() && this.removeEntries.isEmpty()
+				&& this.renamedEntries.isEmpty()) {
+			this.state = SessionState.COMMITTED;
+			return;
+		}
+
+		this.state = SessionState.COMMITING;
+		try {
+			Path outputDirectory = Files.createTempDirectory(this.tempDirectory, "output-");
+
+			Map<Path, Path> publishFiles;
+			try (ZipArchiveOutputStream outputStream =
+					     new ZipArchiveOutputStream(outputDirectory, this.dataFile, this.zipOptions)) {
+				this.processArchive(outputStream, listener);
+				outputStream.finish();
+				publishFiles = outputStream.publishFiles();
+			}
+
+			List<Path> originalVolumes = this.inputStream.existVolumes();
+			this.inputStream.close();
+
+			this.preserveWorkspace = true;
+			this.publishStagedVolumes(publishFiles, originalVolumes, outputDirectory.resolve("backup"));
+			this.state = SessionState.COMMITTED;
+			this.preserveWorkspace = false;
+
+			this.newEntries.clear();
+			this.removeEntries.clear();
+			this.renamedEntries.clear();
+		} catch (IOException | RuntimeException e) {
+			this.state = SessionState.FAILED;
+			throw e;
+		}
+	}
+
+	@Override
+	public void rollback() throws IOException {
+		if (OpenMode.READ == this.openMode()) {
+			throw new ArchiveException(0x0000001A0002L);
+		}
+		if (this.state == SessionState.COMMITTED) {
+			throw new IOException("Archive has already been committed");
+		}
+
+		this.state = SessionState.ROLLED_BACK;
+		this.closePendingWriters();
+		this.newEntries.clear();
+		this.removeEntries.clear();
+		this.renamedEntries.clear();
+		this.deleteWorkspace();
+	}
+
+	@Override
+	public void close() throws IOException {
+		if (this.state == SessionState.CLOSED) {
+			return;
+		}
+
+		IOException failure = null;
+
+		try {
+			try {
+				this.closePendingWriters();
+			} catch (IOException | RuntimeException e) {
+				failure = (e instanceof IOException) ? (IOException) e : new IOException(e);
+			}
+
+			try {
+				this.inputStream.close();
+				this.deleteUncommittedTarget();
+			} catch (IOException | RuntimeException e) {
+				if (failure == null) {
+					failure = (e instanceof IOException) ? (IOException) e : new IOException(e);
+				} else {
+					failure.addSuppressed(e);
+				}
+			}
+
+			try {
+				this.deleteWorkspace();
+			} catch (IOException | RuntimeException e) {
+				if (failure == null) {
+					failure = (e instanceof IOException) ? (IOException) e : new IOException(e);
+				} else {
+					failure.addSuppressed(e);
+				}
+			}
+		} finally {
+			this.registerWriters.clear();
+			this.newEntries.clear();
+			this.removeEntries.clear();
+			this.renamedEntries.clear();
+			this.entries.clear();
+
+			this.centralDirectory = null;
+			this.endOfCentralDirectory = null;
+			this.zip64EndCentralDirectory = null;
+			this.state = SessionState.CLOSED;
+		}
+
+		if (failure != null) {
+			throw failure;
+		}
+	}
+
+	/**
+	 * <h3 class="en-US">Register modify or add new entry information</h3>
+	 * <h3 class="zh-CN">注册修改/新增条目信息</h3>
+	 *
+	 * @param entryPath <span class="en-US">Entry path</span>
+	 *                  <span class="zh-CN">条目路径</span>
+	 */
+	public void modifyEntry(final String entryPath) throws IOException {
+		this.ensureActive();
+		if (this.registerWriters.containsKey(entryPath)) {
+			ZipEntryResourceWriter resourceWriter = this.registerWriters.remove(entryPath);
+			this.newEntries.put(entryPath, resourceWriter.fileHeader());
+			resourceWriter.close();
+		}
+	}
+
+	/**
+	 * <h3 class="en-US">Check whether the file header requires CRC verification.</h3>
+	 * <h3 class="zh-CN">检查文件头是否要求核验 CRC</h3>
+	 *
+	 * @param fileHeader <span class="en-US">File header</span>
+	 *                   <span class="zh-CN">文件头</span>
+	 * @return <span class="en-US">Check result</span>
+	 * <span class="zh-CN">检查结果</span>
+	 */
+	public static boolean verifyCRC(@Nonnull final FileHeader fileHeader) {
+		EncryptionInfo encryptionInfo = Objects.requireNonNull(fileHeader).getEncryptionInfo();
+
+		if (encryptionInfo instanceof AesEncryptionInfo) {
+			return ((AesEncryptionInfo) encryptionInfo).getVendor() == AesVendor.AE_1;
+		}
+		return true;
+	}
+
+	/**
+	 * <h3 class="en-US">Safe path</h3>
+	 * <h3 class="zh-CN">安全路径</h3>
+	 *
+	 * @param entryPath <span class="en-US">Entry path</span>
+	 *                  <span class="zh-CN">条目路径</span>
+	 * @return <span class="en-US">Safe path</span>
+	 * <span class="zh-CN">安全路径</span>
+	 */
+	public static String safePath(final String entryPath) {
+		String entryKey = StringUtils.replace(entryPath, "\\", ZipGlobals.DEFAULT_ZIP_PAGE_SEPARATOR);
+		if (StringUtils.isEmpty(entryKey)) {
+			return Globals.DEFAULT_VALUE_STRING;
+		}
+		return entryKey;
+	}
+
+	/**
+	 * <h3 class="en-US">Move the temporary file to the target path</h3>
+	 * <h3 class="zh-CN">移动临时文件到目标地址</h3>
+	 *
+	 * @param temporary <span class="en-US">The temporary path</span>
+	 *                  <span class="zh-CN">临时文件地址</span>
+	 * @param target    <span class="en-US">The target path</span>
+	 *                  <span class="zh-CN">目标地址</span>
+	 * @param options   <span class="en-US">Extract options</span>
+	 *                  <span class="zh-CN">解压选项</span>
+	 * @throws IOException <span class="en-US">If an error occurs when move files</span>
+	 *                     <span class="zh-CN">释放文件执行中出错</span>
+	 */
+	public static void temporaryToTarget(final Path temporary, final Path target, @Nonnull final ExtractOptions options)
+			throws IOException {
+		Objects.requireNonNull(options, "options");
+		CopyOption[] copyOptions = (options.getOverrideMode() == OverrideMode.NEVER)
+				? new CopyOption[]{StandardCopyOption.ATOMIC_MOVE}
+				: new CopyOption[]{StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING};
+
+		try {
+			Files.move(temporary, target, copyOptions);
+		} catch (AtomicMoveNotSupportedException e) {
+			if (options.getOverrideMode() == OverrideMode.NEVER) {
+				Files.move(temporary, target);
+			} else {
+				Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+			}
+		}
+	}
+
+	/**
+	 * <h3 class="en-US">Extract link to the target path</h3>
+	 * <h3 class="zh-CN">释放连接到指定位置</h3>
+	 *
+	 * @param destination <span class="en-US">Destination</span>
+	 *                    <span class="zh-CN">精确落点</span>
+	 * @param header      <span class="en-US">File header</span>
+	 *                    <span class="zh-CN">文件头</span>
+	 * @param reader      <span class="en-US">Resource reader</span>
+	 *                    <span class="zh-CN">资源读取器</span>
+	 * @param options     <span class="en-US">Extract options</span>
+	 *                    <span class="zh-CN">解压选项</span>
+	 * @throws IOException <span class="en-US">If an error occurs when extract link</span>
+	 *                     <span class="zh-CN">释放文件执行中出错</span>
+	 */
+	public void extractLinkTo(@Nonnull final Path destination, final FileHeader header, final ResourceReader reader,
+	                          final ExtractOptions options) throws IOException {
+		Path target = Objects.requireNonNull(destination, "destination").toAbsolutePath().normalize();
+		Path root = target.getParent();
+		if (root == null) {
+			throw new ArchiveException(0x0000001A002BL);
+		}
+
+		EntryType type = header.entryType();
+		if (type != EntryType.SYMBOLIC_LINK && type != EntryType.HARD_LINK) {
+			throw new ArchiveException(0x0000001A0039L, header.getEntryPath());
+		}
+		if ((type == EntryType.SYMBOLIC_LINK && !options.isAllowSymbolicLinks())
+				|| (type == EntryType.HARD_LINK && !options.isAllowHardLinks())) {
+			skipUnsafeEntry(options, 0x0000001A0038L, header.getEntryPath());
+			return;
+		}
+
+		try {
+			if (!allowLinkLocation(target.getRoot(), target, header, options)) {
+				return;
+			}
+			if (options.isCreateDirectories()) {
+				Files.createDirectories(root);
+			} else if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
+				throw new ArchiveException(0x0000001A002CL);
+			}
+
+			this.createLink(target, root, reader, header, options);
+		} catch (UnsafeEntryException e) {
+			throw e;
+		} catch (IOException e) {
+			if (!options.isContinueOnError()) {
+				throw e;
+			}
+		}
+	}
+
+	/**
+	 * <h3 class="en-US">Write the central directory and end records at the current output position.</h3>
+	 * <h3 class="zh-CN">从当前输出位置开始写入中央目录及结束记录。</h3>
+	 *
+	 * @param outputStream              <span class="en-US">ZIP record output. </span>
+	 *                                  <span class="zh-CN">ZIP 记录输出流。</span>
+	 * @param headerQueue               <span class="en-US">Headers consumed in archive order. </span>
+	 *                                  <span class="zh-CN">按归档顺序取出并移除的文件头。</span>
+	 * @param options                   <span class="en-US">Archive charset and credentials. </span>
+	 *                                  <span class="zh-CN">归档字符集及凭据配置。</span>
+	 * @param zipOptions                <span class="en-US">ZIP encoding options. </span>
+	 *                                  <span class="zh-CN">ZIP 编码配置。</span>
+	 * @param endCentralDirectoryRecord <span class="en-US">End record to populate, including its supplied comment. </span>
+	 *                                  <span class="zh-CN">待填充的结束记录，保留传入的注释。</span>
+	 * @return <span class="en-US">ZIP64 end record, or null for classic ZIP. </span>
+	 * <span class="zh-CN">ZIP64 结束记录，普通 ZIP 返回 null。</span>
+	 * @throws IOException <span class="en-US">If encoding or writing fails. </span>
+	 *                     <span class="zh-CN">编码或写入失败时抛出。</span>
+	 */
+	public static Zip64EndCentralDirectory writeCentralDirectory(
+			@Nonnull final ZipArchiveOutputStream outputStream, @Nonnull final Queue<GeneralFileHeader> headerQueue,
+			final ArchiveOptions options, @Nonnull final ZipOptions zipOptions,
+			final EndCentralDirectoryRecord endCentralDirectoryRecord) throws IOException {
+		final long entryCount = headerQueue.size(), centralDirectoryStart = outputStream.getTotalSize();
+		outputStream.beginCentralDirectory();
+
+		//  Process central directory general file headers
+		boolean protectionCentralDirectory =
+				zipOptions.isCompressCentralDirectory()
+						|| zipOptions.getCentralDirectoryEncryptionAlgorithm() != ZipGlobals.ZIP64_HEADER_ENC_ALGORITHM_NONE
+						|| zipOptions.getCentralDirectoryHashAlgorithm() != ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_NONE;
+		OutputStream centralDirectoryOutputStream = outputStream;
+		DeflateOutputStream deflateOutputStream = null;
+		BZip2OutputStream bZip2OutputStream = null;
+		LZMAOutputStream lzmaOutputStream = null;
+		XZOutputStream xzOutputStream = null;
+		CountingOutputStream countingOutputStream = null;
+		StrongOutputStream cryptoOutputStream = null;
+		int centralDirectoryCompressionMethod = ZipGlobals.COMP_STORE;
+		long centralDirectoryOriginalSize = 0L, compressedSize, uncompressedSize;
+		CRC32 crc = null;
+		MessageDigest digest = null;
+		try {
+			if (protectionCentralDirectory) {
+				if (zipOptions.getCentralDirectoryEncryptionAlgorithm() != ZipGlobals.ZIP64_HEADER_ENC_ALGORITHM_NONE) {
+					cryptoOutputStream =
+							openCentralDirectoryEncryption(centralDirectoryOutputStream,
+									outputStream.archivePath(), zipOptions, options);
+					centralDirectoryOutputStream = cryptoOutputStream;
+				}
+				if (zipOptions.isCompressCentralDirectory()) {
+					switch (zipOptions.getAlgorithm()) {
+						case STORE:
+							break;
+						case DEFLATE:
+						case DEFLATE64:
+							deflateOutputStream = new DeflateOutputStream(centralDirectoryOutputStream,
+									zipOptions.getAlgorithm() == CompressionAlgorithm.DEFLATE64,
+									zipOptions.getCompressionLevel());
+							centralDirectoryOutputStream = deflateOutputStream;
+							centralDirectoryCompressionMethod =
+									(zipOptions.getAlgorithm() == CompressionAlgorithm.DEFLATE64)
+											? ZipGlobals.COMP_DEFLATE64
+											: ZipGlobals.COMP_DEFLATE;
+							break;
+						case BZIP2:
+							countingOutputStream = new CountingOutputStream(centralDirectoryOutputStream);
+							bZip2OutputStream =
+									new BZip2OutputStream(countingOutputStream, Math.max(1, zipOptions.getCompressionLevel()));
+							centralDirectoryOutputStream = bZip2OutputStream;
+							centralDirectoryCompressionMethod = ZipGlobals.COMP_BZIP2;
+							break;
+						case LZMA1:
+							countingOutputStream = new CountingOutputStream(centralDirectoryOutputStream);
+							lzmaOutputStream = new LZMAOutputStream(countingOutputStream, zipOptions.getCompressionLevel());
+
+							centralDirectoryOutputStream = lzmaOutputStream;
+							centralDirectoryCompressionMethod = ZipGlobals.COMP_LZMA;
+							break;
+						case LZMA2:
+							countingOutputStream = new CountingOutputStream(centralDirectoryOutputStream);
+							xzOutputStream = new XZOutputStream(countingOutputStream, zipOptions.getCompressionLevel());
+
+							centralDirectoryOutputStream = xzOutputStream;
+							centralDirectoryCompressionMethod = ZipGlobals.COMP_XZ;
+							break;
+						default:
+							throw new ArchiveException(0x0000001A0021L, zipOptions.getAlgorithm());
+
+					}
+				}
+			}
+
+			switch (zipOptions.getCentralDirectoryHashAlgorithm()) {
+				case ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_NONE:
+					break;
+				case ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_CRC32:
+					crc = new CRC32();
+					break;
+				case ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_MD5:
+					digest = MessageDigest.getInstance("MD5", BC_PROVIDER);
+					break;
+				case ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_SHA1:
+					digest = MessageDigest.getInstance("SHA-1", BC_PROVIDER);
+					break;
+				case ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_RIPEMD160:
+					digest = MessageDigest.getInstance("RIPEMD160", BC_PROVIDER);
+					break;
+				case ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_SHA256:
+					digest = MessageDigest.getInstance("SHA-256", BC_PROVIDER);
+					break;
+				case ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_SHA384:
+					digest = MessageDigest.getInstance("SHA-384", BC_PROVIDER);
+					break;
+				case ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_SHA512:
+					digest = MessageDigest.getInstance("SHA-512", BC_PROVIDER);
+					break;
+				default:
+					throw new ArchiveException(0x0000001A001FL);
+			}
+		} catch (NoSuchAlgorithmException e) {
+			throw new ArchiveException(0x0000001A001FL, e);
+		}
+
+		try {
+			GeneralFileHeader generalFileHeader = headerQueue.poll();
+			while (generalFileHeader != null) {
+				byte[] headerBytes = generalFileHeader.toByteArray(options.getCharset(), zipOptions.getZip64Mode());
+				if (centralDirectoryOutputStream == outputStream) {
+					outputStream.writeHeader(headerBytes);
+				} else {
+					centralDirectoryOutputStream.write(headerBytes);
+				}
+				if (crc != null) {
+					crc.update(headerBytes);
+				}
+				if (digest != null) {
+					digest.update(headerBytes);
+				}
+				centralDirectoryOriginalSize = Math.addExact(centralDirectoryOriginalSize, headerBytes.length);
+				generalFileHeader = headerQueue.poll();
+			}
+
+			if (deflateOutputStream != null) {
+				deflateOutputStream.finish();
+
+				compressedSize = deflateOutputStream.getBytesWritten();
+				uncompressedSize = deflateOutputStream.getBytesRead();
+			} else if (xzOutputStream != null) {
+				xzOutputStream.finish();
+
+				compressedSize = countingOutputStream.getCount();
+				uncompressedSize = centralDirectoryOriginalSize;
+			} else if (lzmaOutputStream != null) {
+				lzmaOutputStream.finish();
+
+				compressedSize = countingOutputStream.getCount();
+				uncompressedSize = centralDirectoryOriginalSize;
+			} else if (bZip2OutputStream != null) {
+				bZip2OutputStream.finish();
+
+				compressedSize = countingOutputStream.getCount();
+				uncompressedSize = centralDirectoryOriginalSize;
+			} else {
+				compressedSize = centralDirectoryOriginalSize;
+				uncompressedSize = centralDirectoryOriginalSize;
+			}
+
+			if (cryptoOutputStream != null) {
+				cryptoOutputStream.finish();
+			}
+		} finally {
+			if (deflateOutputStream != null) {
+				deflateOutputStream.release();
+			}
+		}
+
+		outputStream.endCentralDirectory();
+
+		final long centralDirectorySize = outputStream.getTotalSize() - centralDirectoryStart,
+				centralDirectoryStartDisk = outputStream.getCentralDirectoryStartDisk(),
+				centralDirectoryOffset = outputStream.getCentralDirectoryOffset();
+
+		Zip64EndCentralDirectory.Protection protection = null;
+		if (protectionCentralDirectory) {
+			protection = new Zip64EndCentralDirectory.Protection();
+
+			boolean encryptedCentralDirectory = cryptoOutputStream != null;
+			protection.setCompressionMethod(centralDirectoryCompressionMethod);
+			protection.setAlgorithm(encryptedCentralDirectory
+					? zipOptions.getCentralDirectoryEncryptionAlgorithm()
+					: ZipGlobals.ZIP64_HEADER_ENC_ALGORITHM_NONE);
+			protection.setKeyBitLength(encryptedCentralDirectory ? zipOptions.getCentralDirectoryKeyBitLength() : 0);
+			protection.setFlags(encryptedCentralDirectory ? cryptoOutputStream.getEncryptionInfo().getFlags() : 0);
+
+			protection.setCompressedSize(compressedSize);
+			protection.setUncompressedSize(uncompressedSize);
+
+			protection.setHashAlgorithm(zipOptions.getCentralDirectoryHashAlgorithm());
+			if (zipOptions.getCentralDirectoryHashAlgorithm() == ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_NONE) {
+				protection.setHashData(new byte[0]);
+			} else if (zipOptions.getCentralDirectoryHashAlgorithm() == ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_CRC32) {
+				if (crc == null) {
+					throw new ArchiveException(0x0000001A001FL);
+				} else {
+					protection.setHashData(ByteBuffer.allocate(Integer.BYTES)
+							.order(ByteOrder.LITTLE_ENDIAN)
+							.putInt((int) crc.getValue())
+							.array());
+				}
+			} else {
+				if (digest == null) {
+					throw new ArchiveException(0x0000001A001FL);
+				}
+				protection.setHashData(digest.digest());
+			}
+		}
+
+		byte[] commentBytes = endCentralDirectoryRecord.getCommentBytes();
+		if (commentBytes.length > ZipGlobals.ZIP_16_LIMIT) {
+			throw new IOException("ZIP archive comment exceeds 65535 bytes");
+		}
+
+		final long endOfCentralDirectoryLength = 22L + commentBytes.length;
+		outputStream.ensureFits(endOfCentralDirectoryLength);
+
+		final boolean zip64,
+				required = protection != null
+						|| outputStream.diskNumber() >= ZipGlobals.ZIP_16_LIMIT
+						|| centralDirectoryStartDisk >= ZipGlobals.ZIP_16_LIMIT
+						|| outputStream.diskEntries() >= ZipGlobals.ZIP_16_LIMIT
+						|| entryCount >= ZipGlobals.ZIP_16_LIMIT
+						|| centralDirectorySize >= ZipGlobals.ZIP_64_LIMIT
+						|| centralDirectoryOffset >= ZipGlobals.ZIP_64_LIMIT;
+
+		switch (zipOptions.getZip64Mode()) {
+			case ALWAYS:
+				zip64 = true;
+				break;
+			case AUTO:
+				zip64 = required;
+				break;
+			case NEVER:
+				if (required) {
+					throw new IOException("ZIP64 is required, but Zip64Mode is NEVER");
+				}
+				zip64 = false;
+				break;
+			default:
+				throw new ArchiveException(0x0000001A0044L);
+		}
+
+		final boolean transformed = (protection != null && (protection.compressed() || protection.encrypted()));
+		Zip64EndCentralDirectory zip64EndCentralDirectory = null;
+		byte[] locatorBytes = new byte[0];
+
+		if (zip64) {
+			final long length = 56L + (protection == null ? 0L : 28L + protection.getHashData().length);
+			outputStream.ensureFits(length);
+
+			final long diskNumber = outputStream.diskNumber(), diskOffset = outputStream.offset();
+
+			int extractNeeded = protection == null ? ZipGlobals.ZIP_64_VERSION : ZipGlobals.ZIP_64_VERSION_2;
+			if (protection != null
+					&& (protection.getAlgorithm() == ZipGlobals.ZIP64_HEADER_ENC_ALGORITHM_BLOWFISH
+					|| protection.getAlgorithm() == ZipGlobals.ZIP64_HEADER_ENC_ALGORITHM_TWOFISH)) {
+				extractNeeded = 63;
+			}
+			if (zipOptions.getAlgorithm() == CompressionAlgorithm.LZMA1) {
+				extractNeeded = 63;
+			}
+			int hostSystem;
+			if (SystemUtils.isMacOS()) {
+				hostSystem = 19;
+			} else if (SystemUtils.isUnix()) {
+				hostSystem = 3;
+			} else {
+				hostSystem = 0;
+			}
+
+			Zip64EndCentralDirectory.Record record = new Zip64EndCentralDirectory.Record();
+
+			record.setDiskNumber(diskNumber);
+			record.setCentralDirectoryStartDisk(centralDirectoryStartDisk);
+			record.setCentralDirectoryOffset(centralDirectoryOffset);
+			record.setCentralDirectorySize(centralDirectorySize);
+			record.setEntriesOnThisDisk(transformed ? 0L : outputStream.diskEntries());
+			record.setTotalEntries(entryCount);
+			record.setExtractNeeded(extractNeeded);
+			record.setMadeVersion((hostSystem << 8) | extractNeeded);
+			record.setRecordSize(length - 12L);
+			record.setExtensibleDataSector(new byte[0]);
+
+			byte[] recordBytes = record.toByteArray(protection);
+			if (recordBytes.length != length) {
+				throw new IOException("Unexpected ZIP64 EOCD record length");
+			}
+
+			outputStream.write(recordBytes);
+
+			outputStream.ensureFits(20L + endOfCentralDirectoryLength);
+
+			Zip64EndCentralDirectory.Locator locator = new Zip64EndCentralDirectory.Locator();
+
+			locator.setZip64EndRecordDiskNumber(diskNumber);
+			locator.setZip64EndRecordOffset(diskOffset);
+			locator.setTotalNumberOfDisks(outputStream.diskCount());
+
+			zip64EndCentralDirectory = new Zip64EndCentralDirectory(record, locator);
+			zip64EndCentralDirectory.setProtection(protection);
+
+			locatorBytes = locator.toByteArray();
+		}
+
+		endCentralDirectoryRecord.setDiskNumber((int) Math.min(outputStream.diskNumber(), ZipGlobals.ZIP_16_LIMIT));
+		endCentralDirectoryRecord.setCentralDirectoryStartDisk((int) Math.min(centralDirectoryStartDisk, ZipGlobals.ZIP_16_LIMIT));
+
+		if (transformed) {
+			endCentralDirectoryRecord.setEntriesOnThisDisk(0);
+			endCentralDirectoryRecord.setTotalEntries(ZipGlobals.ZIP_16_LIMIT);
+		} else {
+			endCentralDirectoryRecord.setEntriesOnThisDisk((int) Math.min(outputStream.diskEntries(), ZipGlobals.ZIP_16_LIMIT));
+			endCentralDirectoryRecord.setTotalEntries((int) Math.min(entryCount, ZipGlobals.ZIP_16_LIMIT));
+		}
+
+		endCentralDirectoryRecord.setCentralDirectorySize(Math.min(centralDirectorySize, ZipGlobals.ZIP_64_LIMIT));
+		endCentralDirectoryRecord.setCentralDirectoryOffset(Math.min(centralDirectoryOffset, ZipGlobals.ZIP_64_LIMIT));
+
+		outputStream.write(RawUtils.join(locatorBytes, endCentralDirectoryRecord.toByteArray()));
+		return zip64EndCentralDirectory;
 	}
 
 	/**
@@ -1277,6 +2551,20 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 		return Globals.DEFAULT_VALUE_LONG;
 	}
 
+	/**
+	 * <h3 class="en-US">Check an encryption extra record before decoding it</h3>
+	 *
+	 * <h3 class="zh-CN">解码前校验加密扩展记录</h3>
+	 *
+	 * @param processed <span class="en-US">Whether this record type was already processed</span>
+	 *                  <span class="zh-CN">是否已经处理同类记录</span>
+	 * @param record <span class="en-US">Record</span>
+	 *               <span class="zh-CN">待校验的扩展记录</span>
+	 * @param fileHeader <span class="en-US">File header</span>
+	 *                   <span class="zh-CN">ZIP 文件头</span>
+	 * @throws ArchiveException <span class="en-US">If the encryption extra record is invalid or duplicated</span>
+	 *                          <span class="zh-CN">加密扩展记录无效或重复时抛出</span>
+	 */
 	private static void check(final boolean processed, final ExtraDataRecord record, final FileHeader fileHeader)
 			throws ArchiveException {
 		if (processed) {
@@ -1484,6 +2772,16 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Test the access mode and supported encryption flag bits</h3>
+	 *
+	 * <h3 class="zh-CN">检查访问模式和加密标志位是否受支持</h3>
+	 *
+	 * @param flags <span class="en-US">Flags</span>
+	 *              <span class="zh-CN">加密标志位</span>
+	 * @return <span class="en-US">Whether the flags describe a supported access mode</span>
+	 *         <span class="zh-CN">标志位是否表示受支持的访问模式</span>
+	 */
 	private static boolean validateEncryptionFlags(final int flags) {
 		int accessMode = (flags & 0x0003);
 		if (accessMode != ZipGlobals.ZIP64_HEADER_ENC_FLAGS_PASSWORD
@@ -1888,7 +3186,7 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 		if (entryPath.indexOf('\0') >= 0) {
 			throw new ArchiveException(0x0000001A001FL, entryPath);
 		}
-		if (entryPath.startsWith("/")) {
+		if (entryPath.startsWith(ZipGlobals.DEFAULT_ZIP_PAGE_SEPARATOR)) {
 			throw new ArchiveException(0x0000001A001FL, entryPath);
 		}
 		if (entryPath.startsWith("\\")) {
@@ -1904,11 +3202,30 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 		if (entryPath.indexOf('\\') >= 0) {
 			throw new ArchiveException(0x0000001A001FL, entryPath);
 		}
-		for (String pathSegment : entryPath.split("/", -1)) {
+		for (String pathSegment : entryPath.split(ZipGlobals.DEFAULT_ZIP_PAGE_SEPARATOR, -1)) {
 			if ("..".equals(pathSegment)) {
 				throw new ArchiveException(0x0000001A001FL, entryPath);
 			}
 		}
+	}
+
+	/**
+	 * <h3 class="en-US">Append a directory separator when needed</h3>
+	 *
+	 * <h3 class="zh-CN">按需在路径末尾添加目录分隔符</h3>
+	 *
+	 * @param entryPath <span class="en-US">Entry path</span>
+	 *                  <span class="zh-CN">归档内的条目路径</span>
+	 * @return <span class="en-US">Path with a trailing separator, or an empty string for an empty path</span>
+	 *         <span class="zh-CN">带末尾分隔符的路径；空路径返回空字符串</span>
+	 */
+	private static String padding(@Nonnull final String entryPath) {
+		if (StringUtils.isEmpty(entryPath)) {
+			return Globals.DEFAULT_VALUE_STRING;
+		}
+		return entryPath.endsWith(ZipGlobals.DEFAULT_ZIP_PAGE_SEPARATOR)
+				? entryPath
+				: entryPath + ZipGlobals.DEFAULT_ZIP_PAGE_SEPARATOR;
 	}
 
 	/**
@@ -1923,490 +3240,13 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 	 *                     <span class="zh-CN">不安全的条目路径</span>
 	 */
 	@Nonnull
-	private String checkedEntryPath(final String entryPath) throws IOException {
+	private static String checkedEntryPath(final String entryPath) throws IOException {
 		if (entryPath == null || StringUtils.isEmpty(entryPath.trim())) {
 			throw new ArchiveException(0x0000001A0001L);
 		}
 		String path = StringUtils.replace(entryPath.trim(), "\\", ZipGlobals.DEFAULT_ZIP_PAGE_SEPARATOR);
-		if (path.indexOf('\0') >= 0 || path.startsWith("/")) {
-			throw new ArchiveException(0x0000001A0034L, entryPath);
-		}
-		if (path.length() >= 2) {
-			char first = path.charAt(0);
-			boolean driveLetter = (first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z');
-			if (driveLetter && path.charAt(1) == ':') {
-				throw new ArchiveException(0x0000001A0034L, entryPath);
-			}
-		}
-		for (String segment : path.split(ZipGlobals.DEFAULT_ZIP_PAGE_SEPARATOR, -1)) {
-			if ("..".equals(segment)) {
-				throw new ArchiveException(0x0000001A001FL, entryPath);
-			}
-		}
+		validateEntryPath(path);
 		return path;
-	}
-
-	/**
-	 * <h3 class="en-US">Extract to the target path</h3>
-	 * <h3 class="zh-CN">释放到目标地址</h3>
-	 *
-	 * @param adaptor    <span class="en-US">Zip operator</span>
-	 *                   <span class="zh-CN">Zip 适配器</span>
-	 * @param path       <span class="en-US">The target path</span>
-	 *                   <span class="zh-CN">目标地址</span>
-	 * @param fileHeader <span class="en-US">File header</span>
-	 *                   <span class="zh-CN">文件头</span>
-	 * @param options    <span class="en-US">Extract options</span>
-	 *                   <span class="zh-CN">解压选项</span>
-	 * @throws IOException <span class="en-US">If an error occurs when extract files</span>
-	 *                     <span class="zh-CN">释放文件执行中出错</span>
-	 */
-	public static void extract(@Nonnull final ZipAdaptor adaptor, @Nonnull final Path path,
-	                           @Nonnull final FileHeader fileHeader, @Nonnull final ExtractOptions options)
-			throws IOException {
-		Path root = path.toAbsolutePath().normalize();
-		if (options.isCreateDirectories()) {
-			Files.createDirectories(root);
-		}
-		String normalizedName = fileHeader.getEntryPath().replace('\\', '/');
-		Path target;
-
-		try {
-			target = root.resolve(normalizedName).normalize();
-		} catch (InvalidPathException e) {
-			if (skipUnsafeEntry(options, 0x0000001A0036L, fileHeader.getEntryPath())) {
-				return;
-			}
-			throw e;
-		}
-
-		if (!target.startsWith(root)) {
-			if (options.getUnsafePolicy() == UnsafePolicy.SKIP) {
-				return;
-			}
-			throw new ArchiveException(0x0000001A0034L, fileHeader.getEntryPath());
-		}
-
-		try {
-			switch (fileHeader.entryType()) {
-				case DIRECTORY:
-					if (adaptor.extractDirectory(target, fileHeader, options)) {
-						EntryMetaData.applyBeforePublish(target, fileHeader, options, adaptor.options, adaptor.zipOptions);
-						EntryMetaData.applyDosAttributes(target, fileHeader, options);
-					}
-					break;
-				case FILE:
-					try (ResourceReader reader = adaptor.openReader(fileHeader)) {
-						reader.extract(target, options);
-					} catch (Exception e) {
-						throw (e instanceof IOException) ? (IOException) e : new IOException(e);
-					}
-					break;
-				case SYMBOLIC_LINK:
-					if (options.isAllowSymbolicLinks()) {
-						try (ResourceReader reader = adaptor.openReader(fileHeader)) {
-							adaptor.createLink(target, root, reader, fileHeader, options);
-						} catch (Exception e) {
-							throw (e instanceof IOException) ? (IOException) e : new IOException(e);
-						}
-					} else {
-						if (skipUnsafeEntry(options, 0x0000001A0038L, fileHeader.getEntryPath())) {
-							return;
-						}
-					}
-					break;
-				case HARD_LINK:
-					if (options.isAllowHardLinks()) {
-						adaptor.createLink(target, root, null, fileHeader, options);
-					} else {
-						if (skipUnsafeEntry(options, 0x0000001A0038L, fileHeader.getEntryPath())) {
-							return;
-						}
-					}
-					break;
-				default:
-					throw new ArchiveException(0x0000001A0039L, fileHeader.getEntryPath());
-			}
-		} catch (UnsafeEntryException e) {
-			throw e;
-		} catch (IOException e) {
-			if (!options.isContinueOnError()) {
-				throw e;
-			}
-		}
-	}
-
-	@Override
-	public void extract(final Path path, final ExtractOptions options) throws IOException {
-		if (this.openMode() == OpenMode.CREATE) {
-			throw new ArchiveException(0x0000001A0045L);
-		}
-		Path root = path.toAbsolutePath().normalize();
-		if (options.isCreateDirectories()) {
-			Files.createDirectories(root);
-		}
-
-		TreeMap<Path, GeneralFileHeader> pendingDirectories =
-				new TreeMap<>(Comparator.comparingInt(Path::getNameCount).reversed().thenComparing(Path::toString));
-		LinkedHashMap<Path, GeneralFileHeader> pendingEntries = new LinkedHashMap<>();
-		for (GeneralFileHeader fileHeader : this.centralDirectory.entryHeaders()) {
-			String normalizedName = fileHeader.getEntryPath().replace('\\', '/');
-			Path target;
-
-			try {
-				target = root.resolve(normalizedName).normalize();
-			} catch (InvalidPathException e) {
-				if (skipUnsafeEntry(options, 0x0000001A0036L, fileHeader.getEntryPath())) {
-					continue;
-				}
-				throw e;
-			}
-
-			if (!target.startsWith(root)) {
-				if (options.getUnsafePolicy() == UnsafePolicy.SKIP) {
-					continue;
-				}
-				throw new ArchiveException(0x0000001A0034L, fileHeader.getEntryPath());
-			}
-
-			try {
-				ArchiveFile.validateParentComponents(root, target);
-			} catch (IOException e) {
-				if (options.getUnsafePolicy() == UnsafePolicy.SKIP) {
-					continue;
-				}
-				throw e;
-			}
-
-			try {
-				switch (fileHeader.entryType()) {
-					case DIRECTORY:
-						if (this.extractDirectory(target, fileHeader, options)) {
-							pendingDirectories.put(target, fileHeader);
-						}
-						break;
-					case FILE:
-						try (ResourceReader reader = this.openReader(fileHeader)) {
-							reader.extract(target, options);
-						} catch (Exception e) {
-							throw (e instanceof IOException) ? (IOException) e : new IOException(e);
-						}
-						break;
-					case SYMBOLIC_LINK:
-						if (!options.isAllowSymbolicLinks()) {
-							if (skipUnsafeEntry(options, 0x0000001A0038L, fileHeader.getEntryPath())) {
-								continue;
-							}
-						}
-
-						try (ResourceReader reader = this.openReader(fileHeader)) {
-							this.createLink(target, root, reader, fileHeader, options);
-						} catch (Exception e) {
-							throw (e instanceof IOException) ? (IOException) e : new IOException(e);
-						}
-						break;
-					case HARD_LINK:
-						if (!options.isAllowHardLinks()) {
-							skipUnsafeEntry(options, 0x0000001A0038L, fileHeader.getEntryPath());
-							continue;
-						}
-						pendingEntries.put(target, fileHeader);
-						break;
-					default:
-						throw new ArchiveException(0x0000001A0039L, fileHeader.getEntryPath());
-				}
-			} catch (UnsafeEntryException e) {
-				throw e;
-			} catch (IOException e) {
-				if (!options.isContinueOnError()) {
-					throw e;
-				}
-			}
-		}
-
-		this.extractPendingHardLinks(root, pendingEntries, options);
-
-		for (Map.Entry<Path, GeneralFileHeader> entry : pendingDirectories.entrySet()) {
-			try {
-				EntryMetaData.applyBeforePublish(entry.getKey(), entry.getValue(), options, this.options, this.zipOptions);
-				EntryMetaData.applyDosAttributes(entry.getKey(), entry.getValue(), options);
-			} catch (IOException e) {
-				if (!options.isContinueOnError()) {
-					throw e;
-				}
-			}
-		}
-	}
-
-	@Override
-	public void remove(final ArchiveEntry archiveEntry) throws IOException {
-		if (OpenMode.EDIT != this.openMode()) {
-			throw new ArchiveException(0x0000001A0003L);
-		}
-		this.ensureActive();
-		if (!this.removeEntries.contains(archiveEntry.getEntryPath())) {
-			this.removeEntries.add(archiveEntry.getEntryPath());
-			if (archiveEntry.getEntryType() == EntryType.DIRECTORY) {
-				for (String entryPath : this.entries.keySet()) {
-					if (entryPath.startsWith(archiveEntry.getEntryPath()) && !this.removeEntries.contains(entryPath)) {
-						this.removeEntries.add(entryPath);
-					}
-				}
-			}
-		}
-	}
-
-	@Override
-	public void commit() throws IOException {
-		if (this.state == SessionState.COMMITTED) {
-			return;
-		}
-
-		if (OpenMode.READ == this.openMode()) {
-			throw new ArchiveException(0x0000001A0002L);
-		}
-
-		if (this.state != SessionState.ACTIVE) {
-			throw new ArchiveException(0x0000001A0049L, SessionState.ACTIVE, this.state);
-		}
-
-		if (!this.registerWriters.isEmpty()) {
-			throw new ArchiveException(0x0000001A004AL);
-		}
-
-		if (this.openMode != OpenMode.CREATE && this.newEntries.isEmpty() && this.removeEntries.isEmpty()) {
-			this.state = SessionState.COMMITTED;
-			return;
-		}
-
-		this.state = SessionState.COMMITING;
-		try {
-			Path outputDirectory = Files.createTempDirectory(this.tempDirectory, "output-");
-
-			Map<Path, Path> publishFiles;
-			try (ZipArchiveOutputStream outputStream =
-					     new ZipArchiveOutputStream(outputDirectory, this.dataFile, this.zipOptions)) {
-				this.processArchive(outputStream);
-				outputStream.finish();
-				publishFiles = outputStream.publishFiles();
-			}
-
-			List<Path> originalVolumes = this.inputStream.existVolumes();
-			this.inputStream.close();
-
-			this.preserveWorkspace = true;
-			publishFiles(publishFiles, originalVolumes, outputDirectory.resolve("backup"));
-			this.state = SessionState.COMMITTED;
-			this.preserveWorkspace = false;
-
-			this.newEntries.clear();
-			this.removeEntries.clear();
-		} catch (IOException | RuntimeException e) {
-			this.state = SessionState.FAILED;
-			throw e;
-		}
-	}
-
-	@Override
-	public void rollback() throws IOException {
-		if (OpenMode.READ == this.openMode()) {
-			throw new ArchiveException(0x0000001A0002L);
-		}
-		if (this.state == SessionState.COMMITTED) {
-			throw new IOException("Archive has already been committed");
-		}
-
-		this.state = SessionState.ROLLED_BACK;
-		this.closePendingWriters();
-		this.newEntries.clear();
-		this.removeEntries.clear();
-		this.deleteWorkspace();
-	}
-
-	@Override
-	public void close() throws IOException {
-		if (this.state == SessionState.CLOSED) {
-			return;
-		}
-
-		IOException failure = null;
-
-		try {
-			try {
-				this.closePendingWriters();
-			} catch (IOException | RuntimeException e) {
-				failure = (e instanceof IOException) ? (IOException) e : new IOException(e);
-			}
-
-			try {
-				this.inputStream.close();
-				this.deleteUncommittedTarget();
-			} catch (IOException | RuntimeException e) {
-				if (failure == null) {
-					failure = (e instanceof IOException) ? (IOException) e : new IOException(e);
-				} else {
-					failure.addSuppressed(e);
-				}
-			}
-
-			try {
-				this.deleteWorkspace();
-			} catch (IOException | RuntimeException e) {
-				if (failure == null) {
-					failure = (e instanceof IOException) ? (IOException) e : new IOException(e);
-				} else {
-					failure.addSuppressed(e);
-				}
-			}
-		} finally {
-			this.registerWriters.clear();
-			this.newEntries.clear();
-			this.removeEntries.clear();
-			this.entries.clear();
-
-			this.centralDirectory = null;
-			this.endOfCentralDirectory = null;
-			this.zip64EndCentralDirectory = null;
-			this.state = SessionState.CLOSED;
-		}
-
-		if (failure != null) {
-			throw failure;
-		}
-	}
-
-	/**
-	 * <h3 class="en-US">Register modify or add new entry information</h3>
-	 * <h3 class="zh-CN">注册修改/新增条目信息</h3>
-	 *
-	 * @param entryPath <span class="en-US">Entry path</span>
-	 *                  <span class="zh-CN">条目路径</span>
-	 */
-	public void modifyEntry(final String entryPath) throws IOException {
-		this.ensureActive();
-		if (this.registerWriters.containsKey(entryPath)) {
-			ZipEntryResourceWriter resourceWriter = this.registerWriters.remove(entryPath);
-			this.newEntries.put(entryPath, resourceWriter.fileHeader());
-			resourceWriter.close();
-		}
-	}
-
-	/**
-	 * <h3 class="en-US">Check whether the file header requires CRC verification.</h3>
-	 * <h3 class="zh-CN">检查文件头是否要求核验 CRC</h3>
-	 *
-	 * @param fileHeader <span class="en-US">File header</span>
-	 *                   <span class="zh-CN">文件头</span>
-	 * @return <span class="en-US">Check result</span>
-	 * <span class="zh-CN">检查结果</span>
-	 */
-	public static boolean verifyCRC(final FileHeader fileHeader) {
-		EncryptionInfo encryptionInfo = fileHeader.getEncryptionInfo();
-
-		if (encryptionInfo instanceof AesEncryptionInfo) {
-			return ((AesEncryptionInfo) encryptionInfo).getVendor() == AesVendor.AE_1;
-		}
-		return true;
-	}
-
-	/**
-	 * <h3 class="en-US">Safe path</h3>
-	 * <h3 class="zh-CN">安全路径</h3>
-	 *
-	 * @param entryPath <span class="en-US">Entry path</span>
-	 *                  <span class="zh-CN">条目路径</span>
-	 * @return <span class="en-US">Safe path</span>
-	 * <span class="zh-CN">安全路径</span>
-	 */
-	public static String safePath(final String entryPath) {
-		String entryKey = StringUtils.replace(entryPath, "\\", ZipGlobals.DEFAULT_ZIP_PAGE_SEPARATOR);
-		if (StringUtils.isEmpty(entryKey)) {
-			return Globals.DEFAULT_VALUE_STRING;
-		}
-		return entryKey;
-	}
-
-	/**
-	 * <h3 class="en-US">Move the temporary file to the target path</h3>
-	 * <h3 class="zh-CN">移动临时文件到目标地址</h3>
-	 *
-	 * @param temporary <span class="en-US">The temporary path</span>
-	 *                  <span class="zh-CN">临时文件地址</span>
-	 * @param target    <span class="en-US">The target path</span>
-	 *                  <span class="zh-CN">目标地址</span>
-	 * @param options   <span class="en-US">Extract options</span>
-	 *                  <span class="zh-CN">解压选项</span>
-	 * @throws IOException <span class="en-US">If an error occurs when move files</span>
-	 *                     <span class="zh-CN">释放文件执行中出错</span>
-	 */
-	public static void temporaryToTarget(final Path temporary, final Path target, final ExtractOptions options)
-			throws IOException {
-		CopyOption[] copyOptions = (options.getOverrideMode() == OverrideMode.NEVER)
-				? new CopyOption[]{StandardCopyOption.ATOMIC_MOVE}
-				: new CopyOption[]{StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING};
-
-		try {
-			Files.move(temporary, target, copyOptions);
-		} catch (AtomicMoveNotSupportedException e) {
-			if (options.getOverrideMode() == OverrideMode.NEVER) {
-				Files.move(temporary, target);
-			} else {
-				Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
-			}
-		}
-	}
-
-	/**
-	 * <h3 class="en-US">Extract link to the target path</h3>
-	 * <h3 class="zh-CN">释放连接到指定位置</h3>
-	 *
-	 * @param destination <span class="en-US">Destination</span>
-	 *                    <span class="zh-CN">精确落点</span>
-	 * @param header      <span class="en-US">File header</span>
-	 *                    <span class="zh-CN">文件头</span>
-	 * @param reader      <span class="en-US">Resource reader</span>
-	 *                    <span class="zh-CN">资源读取器</span>
-	 * @param options     <span class="en-US">Extract options</span>
-	 *                    <span class="zh-CN">解压选项</span>
-	 * @throws IOException <span class="en-US">If an error occurs when extract link</span>
-	 *                     <span class="zh-CN">释放文件执行中出错</span>
-	 */
-	public void extractLinkTo(final Path destination, final FileHeader header, final ResourceReader reader,
-	                          final ExtractOptions options) throws IOException {
-		Path target = destination.toAbsolutePath().normalize();
-		Path root = target.getParent();
-		if (root == null) {
-			throw new ArchiveException(0x0000001A002BL);
-		}
-
-		EntryType type = header.entryType();
-		if (type != EntryType.SYMBOLIC_LINK && type != EntryType.HARD_LINK) {
-			throw new ArchiveException(0x0000001A0039L, header.getEntryPath());
-		}
-		if ((type == EntryType.SYMBOLIC_LINK && !options.isAllowSymbolicLinks())
-				|| (type == EntryType.HARD_LINK && !options.isAllowHardLinks())) {
-			skipUnsafeEntry(options, 0x0000001A0038L, header.getEntryPath());
-			return;
-		}
-
-		try {
-			if (!allowLinkLocation(target.getRoot(), target, header, options)) {
-				return;
-			}
-			if (options.isCreateDirectories()) {
-				Files.createDirectories(root);
-			} else if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
-				throw new ArchiveException(0x0000001A002CL);
-			}
-
-			this.createLink(target, root, reader, header, options);
-		} catch (UnsafeEntryException e) {
-			throw e;
-		} catch (IOException e) {
-			if (!options.isContinueOnError()) {
-				throw e;
-			}
-		}
 	}
 
 	/**
@@ -2418,7 +3258,18 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 	 * @throws IOException <span class="en-US">If an error occurs when generate zip options</span>
 	 *                     <span class="zh-CN">生成选项时出错</span>
 	 */
+	@Nonnull
 	private ZipOptions mergeOptions() throws IOException {
+		if (this.state == SessionState.CLOSED) {
+			throw new ArchiveException(0x0000001A0046L);
+		}
+		if (this.openMode() == OpenMode.CREATE) {
+			throw new ArchiveException(0x0000001A0045L);
+		}
+		if (!this.inputStream.splitArchive()) {
+			throw new ArchiveException(0x0000001A004BL);
+		}
+
 		ZipOptions.Builder optionsBuilder =
 				ZipOptions.newBuilder().splitArchive(false, Globals.DEFAULT_VALUE_LONG)
 						.compressionAlgorithm(this.zipOptions.getAlgorithm())
@@ -2857,9 +3708,9 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 	 * @throws IOException <span class="en-US">Throws the exception</span>
 	 *                     <span class="zh-CN">抛出异常</span>
 	 */
-	private static boolean skipUnsafeEntry(final ExtractOptions options, final long errorCode, final String entryPath)
+	private static boolean skipUnsafeEntry(@Nonnull final ExtractOptions options, final long errorCode, final String entryPath)
 			throws IOException {
-		if (options.getUnsafePolicy() == UnsafePolicy.SKIP) {
+		if (Objects.requireNonNull(options).getUnsafePolicy() == UnsafePolicy.SKIP) {
 			return true;
 		}
 		throw new UnsafeEntryException(errorCode, entryPath);
@@ -3179,13 +4030,14 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 	 * @throws IOException <span class="en-US">Data invalid</span>
 	 *                     <span class="zh-CN">数据错误</span>
 	 */
+	@Nonnull
 	private static GeneralFileHeader processFile(final ZipArchiveOutputStream outputStream,
 	                                             final LocalFileHeader localFileHeader,
-	                                             final Charset charset, final Zip64Mode zip64Mode)
-			throws IOException {
+	                                             final Charset charset, final Zip64Mode zip64Mode,
+	                                             final CommitListener listener) throws IOException {
 		try (InputStream inputStream = FileUtils.loadFile(localFileHeader.getFilePath())) {
 			GeneralFileHeader generalFileHeader = toGeneral(localFileHeader, charset);
-			processStream(outputStream, inputStream, localFileHeader, generalFileHeader, charset, zip64Mode);
+			processStream(outputStream, inputStream, localFileHeader, generalFileHeader, charset, zip64Mode, listener);
 			return generalFileHeader;
 		}
 	}
@@ -3209,16 +4061,17 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 	 * @throws IOException <span class="en-US">Data invalid</span>
 	 *                     <span class="zh-CN">数据错误</span>
 	 */
-	private static void processStream(final ZipArchiveOutputStream outputStream, final InputStream inputStream,
-	                                  final LocalFileHeader localFileHeader, final GeneralFileHeader generalFileHeader,
-	                                  final Charset charset, final Zip64Mode zip64Mode) throws IOException {
+	private static void processStream(
+			@Nonnull final ZipArchiveOutputStream outputStream, @Nonnull final InputStream inputStream,
+			@Nonnull final LocalFileHeader localFileHeader, @Nonnull final GeneralFileHeader generalFileHeader,
+			final Charset charset, final Zip64Mode zip64Mode, final CommitListener listener) throws IOException {
 		byte[] headerBytes = localFileHeader.toByteArray(charset, zip64Mode);
 		outputStream.ensureFits(headerBytes.length);
 		long diskNumber = outputStream.diskNumber(), offset = outputStream.offset();
 		outputStream.writeHeader(headerBytes);
 		generalFileHeader.setDiskNumberStart(diskNumber);
 		generalFileHeader.setOffsetLocalHeader(offset);
-		long copiedLength = inputStream.transferTo(outputStream);
+		long copiedLength = copyPayload(inputStream, outputStream, generalFileHeader.getEntryPath(), listener);
 		if (copiedLength != localFileHeader.getCompressedSize()) {
 			throw new ArchiveException(0x0000001A0043L);
 		}
@@ -3238,6 +4091,7 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 	 * @throws IOException <span class="en-US">Data invalid</span>
 	 *                     <span class="zh-CN">数据错误</span>
 	 */
+	@Nonnull
 	private static GeneralFileHeader toGeneral(final LocalFileHeader fileHeader, final Charset charset)
 			throws IOException {
 		Charset encoding = fileHeader.utf8Encoded() ? StandardCharsets.UTF_8 : charset;
@@ -3305,69 +4159,22 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 	 * <h3 class="en-US">Publish files</h3>
 	 * <h3 class="zh-CN">发布文件</h3>
 	 *
-	 * @param publishFiles    <span class="en-US">File mapping table</span>
+	 * @param staged          <span class="en-US">File mapping table</span>
 	 *                        <span class="zh-CN">文件映射表</span>
-	 * @param originalVolumes <span class="en-US">Original volumes path list</span>
+	 * @param originals       <span class="en-US">Original volumes path list</span>
 	 *                        <span class="zh-CN">原有分卷列表</span>
 	 * @param backupDirectory <span class="en-US">Backup directory</span>
 	 *                        <span class="zh-CN">备份目录</span>
 	 * @throws IOException <span class="en-US">If an error occurs when publish files</span>
 	 *                     <span class="zh-CN">发布文件出错</span>
 	 */
-	private static void publishFiles(final Map<Path, Path> publishFiles, final List<Path> originalVolumes,
-	                                 final Path backupDirectory) throws IOException {
-		Files.createDirectories(backupDirectory);
-
-		Set<Path> originals = new HashSet<>();
-		for (Path original : originalVolumes) {
-			originals.add(original.toAbsolutePath().normalize());
-		}
-
-		for (Path destination : publishFiles.values()) {
-			Path target = destination.toAbsolutePath().normalize();
-			if (Files.exists(target, LinkOption.NOFOLLOW_LINKS) && !originals.contains(target)) {
-				throw new FileAlreadyExistsException(target.toString());
-			}
-		}
-
-		Map<Path, Path> backups = new LinkedHashMap<>();
-		List<Path> installed = new ArrayList<>();
-
-		try {
-			for (Path original : originals) {
-				if (!Files.exists(original, LinkOption.NOFOLLOW_LINKS)) {
-					continue;
-				}
-
-				Path backup = backupDirectory.resolve(original.getFileName());
-				Files.move(original, backup);
-				backups.put(original, backup);
-			}
-
-			for (Map.Entry<Path, Path> file : publishFiles.entrySet()) {
-				Path destination = file.getValue().toAbsolutePath().normalize();
-				Files.move(file.getKey(), destination);
-				installed.add(destination);
-			}
-		} catch (IOException | RuntimeException failure) {
-			for (int index = installed.size() - 1; index >= 0; index--) {
-				try {
-					Files.deleteIfExists(installed.get(index));
-				} catch (IOException | RuntimeException cleanupFailure) {
-					failure.addSuppressed(cleanupFailure);
-				}
-			}
-
-			for (Map.Entry<Path, Path> backup : backups.entrySet()) {
-				try {
-					Files.move(backup.getValue(), backup.getKey(), StandardCopyOption.REPLACE_EXISTING);
-				} catch (IOException | RuntimeException restoreFailure) {
-					failure.addSuppressed(restoreFailure);
-				}
-			}
-
-			throw failure;
-		}
+	private void publishStagedVolumes(@Nonnull final Map<Path, Path> staged, @Nonnull final List<Path> originals,
+	                                  final Path backupDirectory) throws IOException {
+		Map<Path, String> destinations = new LinkedHashMap<>();
+		staged.forEach((source, destination) -> destinations.put(source, destination.toString()));
+		List<String> originalLocations = new ArrayList<>();
+		originals.forEach(path -> originalLocations.add(path.toString()));
+		this.dataFile.publishArchiveSet(destinations, originalLocations, backupDirectory);
 	}
 
 	/**
@@ -3379,11 +4186,13 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 	 * @throws IOException <span class="en-US">If an error occurs when process archive data</span>
 	 *                     <span class="zh-CN">处理归档数据出错</span>
 	 */
-	private void processArchive(final ZipArchiveOutputStream outputStream) throws IOException {
+	private void processArchive(final ZipArchiveOutputStream outputStream, final CommitListener listener)
+			throws IOException {
 		Map<String, Integer> entryIndexMap = new HashMap<>();
 		int index = 0;
 		boolean notModified =
-				this.openMode != OpenMode.CREATE && this.newEntries.isEmpty() && this.removeEntries.isEmpty();
+				this.openMode != OpenMode.CREATE && this.newEntries.isEmpty() && this.removeEntries.isEmpty()
+						&& this.renamedEntries.isEmpty();
 		List<GeneralFileHeader> headerList = this.centralDirectory.entryHeaders();
 		for (GeneralFileHeader fileHeader : headerList) {
 			if (this.removeEntries.contains(fileHeader.getEntryPath())) {
@@ -3423,12 +4232,18 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 				LocalFileHeader localFileHeader = this.newEntries.remove(entry.getKey());
 				GeneralFileHeader generalFileHeader =
 						processFile(outputStream, localFileHeader, this.options.getCharset(),
-								this.zipOptions.getZip64Mode());
+								this.zipOptions.getZip64Mode(), listener);
 				headerQueue.add(generalFileHeader);
 			} else {
 				GeneralFileHeader generalFileHeader = headerList.get(entry.getValue());
 				LocalFileHeader localFileHeader = this.readLocalFileHeader(generalFileHeader);
-				this.copyData(outputStream, generalFileHeader, localFileHeader);
+				String renamed = this.renamedEntries.get(generalFileHeader.getEntryPath());
+				if (renamed != null) {
+					generalFileHeader = generalFileHeader.duplicate();
+					generalFileHeader.setEntryPath(renamed);
+					generalFileHeader.setExtraDataRecords(withoutUnicodePath(generalFileHeader.getExtraDataRecords()));
+				}
+				this.copyData(outputStream, generalFileHeader, localFileHeader, renamed, listener);
 				headerQueue.add(generalFileHeader);
 			}
 		}
@@ -3436,7 +4251,7 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 			LocalFileHeader localFileHeader = entry.getValue();
 			GeneralFileHeader generalFileHeader =
 					processFile(outputStream, localFileHeader, this.options.getCharset(),
-							this.zipOptions.getZip64Mode());
+							this.zipOptions.getZip64Mode(), listener);
 			headerQueue.add(generalFileHeader);
 		}
 
@@ -3456,9 +4271,34 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 	 * @throws IOException <span class="en-US">If an error occurs when copy entry data</span>
 	 *                     <span class="zh-CN">复制数据过程中出错</span>
 	 */
-	private void copyData(final ZipArchiveOutputStream outputStream, final GeneralFileHeader generalFileHeader,
+	private void copyData(final ZipArchiveOutputStream outputStream, @Nonnull final GeneralFileHeader generalFileHeader,
 	                      final LocalFileHeader localFileHeader) throws IOException {
-		try (ZipArchiveInputStream inputStream = this.inputStream.newStream()) {
+		this.copyData(outputStream, generalFileHeader, localFileHeader, null, null);
+	}
+
+	/**
+	 * <h3 class="en-US">Copy a stored ZIP entry with its updated headers</h3>
+	 *
+	 * <h3 class="zh-CN">复制已存储的 ZIP 条目及其更新后的头部</h3>
+	 *
+	 * @param outputStream <span class="en-US">Output stream</span>
+	 *                     <span class="zh-CN">输出数据流</span>
+	 * @param generalFileHeader <span class="en-US">General file header</span>
+	 *                          <span class="zh-CN">中央目录文件头</span>
+	 * @param localFileHeader <span class="en-US">Local file header</span>
+	 *                        <span class="zh-CN">本地文件头</span>
+	 * @param renamed <span class="en-US">Renamed</span>
+	 *                <span class="zh-CN">重命名后的条目路径</span>
+	 * @param listener <span class="en-US">Commit progress and cancellation listener</span>
+	 *                 <span class="zh-CN">提交进度和取消监听器</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
+	private void copyData(@Nonnull final ZipArchiveOutputStream outputStream,
+	                      @Nonnull final GeneralFileHeader generalFileHeader,
+	                      @Nonnull final LocalFileHeader localFileHeader, final String renamed,
+	                      final CommitListener listener) throws IOException {
+		try (ZipSplitInputStream inputStream = this.inputStream.newStream()) {
 			inputStream.seek(localFileHeader.getDiskNumberStart(), localFileHeader.getOffsetLocalHeader());
 
 			int headerLength =
@@ -3466,6 +4306,9 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 
 			byte[] headerBytes = new byte[headerLength];
 			new DataInputStream(inputStream).readFully(headerBytes);
+			if (renamed != null) {
+				headerBytes = this.renamedLocalHeader(headerBytes, localFileHeader, renamed);
+			}
 
 			outputStream.ensureFits(headerBytes.length);
 			long diskNumber = outputStream.diskNumber();
@@ -3476,7 +4319,8 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 			generalFileHeader.setOffsetLocalHeader(offset);
 
 			long copiedLength =
-					new BoundedInputStream(inputStream, localFileHeader.getCompressedSize()).transferTo(outputStream);
+					copyPayload(new BoundedInputStream(inputStream, localFileHeader.getCompressedSize()),
+							outputStream, generalFileHeader.getEntryPath(), listener);
 
 			if (copiedLength != localFileHeader.getCompressedSize()) {
 				throw new ArchiveException(0x0000001A0043L);
@@ -3484,6 +4328,99 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 
 			outputStream.write(localFileHeader.toDescriptor());
 		}
+	}
+
+	/**
+	 * <h3 class="en-US">Copy entry data and report commit progress</h3>
+	 *
+	 * <h3 class="zh-CN">复制条目数据并报告提交进度</h3>
+	 *
+	 * @param input <span class="en-US">Source of the input data</span>
+	 *              <span class="zh-CN">输入数据源</span>
+	 * @param output <span class="en-US">Destination for output data</span>
+	 *               <span class="zh-CN">数据输出目标</span>
+	 * @param path <span class="en-US">Path</span>
+	 *             <span class="zh-CN">路径</span>
+	 * @param listener <span class="en-US">Progress callback that can cancel the copy</span>
+	 *                 <span class="zh-CN">可取消复制的进度回调</span>
+	 * @return <span class="en-US">Number of bytes transferred</span>
+	 *         <span class="zh-CN">实际传输的字节数</span>
+	 * @throws IOException <span class="en-US">If copying fails or the listener cancels the commit</span>
+	 *                     <span class="zh-CN">复制失败或监听器取消提交时抛出</span>
+	 */
+	private static long copyPayload(final InputStream input, final OutputStream output, final String path,
+	                                final CommitListener listener) throws IOException {
+		if (listener == null) {
+			return input.transferTo(output);
+		}
+		long copied = 0;
+		byte[] buffer = new byte[65536];
+		while (listener.onProgress(path, copied)) {
+			int length = input.read(buffer);
+			if (length == -1) {
+				return copied;
+			}
+			output.write(buffer, 0, length);
+			copied += length;
+		}
+		throw new InterruptedIOException("ZIP commit cancelled at " + path);
+	}
+
+	/**
+	 * <h3 class="en-US">Exclude Unicode path extra fields from the record list</h3>
+	 *
+	 * <h3 class="zh-CN">从扩展记录列表中排除 Unicode 路径字段</h3>
+	 *
+	 * @param records <span class="en-US">Records</span>
+	 *                <span class="zh-CN">扩展记录列表</span>
+	 * @return <span class="en-US">Records other than Unicode path extra fields</span>
+	 *         <span class="zh-CN">排除 Unicode 路径字段后的记录列表</span>
+	 */
+	@Nonnull
+	private static List<ExtraDataRecord> withoutUnicodePath(final List<ExtraDataRecord> records) {
+		List<ExtraDataRecord> retained = new ArrayList<>();
+		if (records != null) {
+			for (ExtraDataRecord record : records) {
+				if (record.getHeaderId() != UNICODE_PATH_EXTRA_ID) {
+					retained.add(record);
+				}
+			}
+		}
+		return retained;
+	}
+
+	/**
+	 * <h3 class="en-US">Build the local header bytes for a renamed entry</h3>
+	 *
+	 * <h3 class="zh-CN">生成重命名条目的本地头部字节</h3>
+	 *
+	 * @param original <span class="en-US">Original</span>
+	 *                 <span class="zh-CN">原始数据</span>
+	 * @param header <span class="en-US">Header</span>
+	 *               <span class="zh-CN">扩展记录头部</span>
+	 * @param renamed <span class="en-US">Renamed</span>
+	 *                <span class="zh-CN">重命名后的条目路径</span>
+	 * @return <span class="en-US">Encoded local header with its new entry name</span>
+	 *         <span class="zh-CN">使用新名称编码的本地文件头</span>
+	 */
+	@Nonnull
+	private byte[] renamedLocalHeader(final byte[] original, final LocalFileHeader header, final String renamed) {
+		Charset charset = header.utf8Encoded() ? StandardCharsets.UTF_8 : this.options.getCharset();
+		byte[] name = renamed.getBytes(charset);
+		List<ExtraDataRecord> extras = withoutUnicodePath(header.getExtraDataRecords());
+		int extraLength = 0;
+		for (ExtraDataRecord extra : extras) {
+			extraLength += 4 + extra.getDataBytes().length;
+		}
+		ByteBuffer revised = ByteBuffer.allocate(LOCAL_FILE_HEADER_FIXED_SIZE + name.length + extraLength)
+				.order(ByteOrder.LITTLE_ENDIAN);
+		revised.put(original, 0, 26);
+		revised.putShort((short) name.length).putShort((short) extraLength).put(name);
+		for (ExtraDataRecord extra : extras) {
+			byte[] data = extra.getDataBytes();
+			revised.putShort((short) extra.getHeaderId()).putShort((short) data.length).put(data);
+		}
+		return revised.array();
 	}
 
 	/**
@@ -3501,8 +4438,10 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 	 * @throws IOException <span class="en-US">If an error occurs when open stream</span>
 	 *                     <span class="zh-CN">操作过程中出错</span>
 	 */
-	private StrongOutputStream openCentralDirectoryEncryption(final OutputStream targetStream, final String archivePath,
-	                                                          final ZipOptions zipOptions) throws IOException {
+	@Nonnull
+	private static StrongOutputStream openCentralDirectoryEncryption(
+			final OutputStream targetStream, final String archivePath, @Nonnull final ZipOptions zipOptions,
+			final ArchiveOptions options) throws IOException {
 
 		StrongAccessMode mode = Objects.requireNonNull(zipOptions.getCentralDirectoryAccessMode(), "centralDirectoryAccessMode");
 
@@ -3512,7 +4451,7 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 					zipOptions.getCentralDirectoryRecipients());
 		}
 
-		PasswordProvider passwordProvider = this.options.getPasswordProvider();
+		PasswordProvider passwordProvider = options.getPasswordProvider();
 		PasswordRequest request =
 				new PasswordRequest(PasswordPurpose.WRITE_HEADER, archivePath, Globals.DEFAULT_VALUE_STRING, 1);
 
@@ -3547,320 +4486,13 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 	private void processCentralDirectory(final ZipArchiveOutputStream outputStream,
 	                                     final Queue<GeneralFileHeader> headerQueue,
 	                                     final ZipOptions zipOptions, final boolean override) throws IOException {
-		final long entryCount = headerQueue.size(), centralDirectoryStart = outputStream.getTotalSize();
-		outputStream.beginCentralDirectory();
-
-		//  Process central directory general file headers
-		boolean protectionCentralDirectory =
-				zipOptions.isCompressCentralDirectory()
-						|| zipOptions.getCentralDirectoryEncryptionAlgorithm() != ZipGlobals.ZIP64_HEADER_ENC_ALGORITHM_NONE
-						|| zipOptions.getCentralDirectoryHashAlgorithm() != ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_NONE;
-		OutputStream centralDirectoryOutputStream = outputStream;
-		DeflateOutputStream deflateOutputStream = null;
-		BZip2OutputStream bZip2OutputStream = null;
-		LZMAOutputStream lzmaOutputStream = null;
-		XZOutputStream xzOutputStream = null;
-		CountingOutputStream countingOutputStream = null;
-		StrongOutputStream cryptoOutputStream = null;
-		int centralDirectoryCompressionMethod = ZipGlobals.COMP_STORE;
-		long centralDirectoryOriginalSize = 0L, compressedSize, uncompressedSize;
-		CRC32 crc = null;
-		MessageDigest digest = null;
-		try {
-			if (protectionCentralDirectory) {
-				if (zipOptions.getCentralDirectoryEncryptionAlgorithm() != ZipGlobals.ZIP64_HEADER_ENC_ALGORITHM_NONE) {
-					cryptoOutputStream =
-							this.openCentralDirectoryEncryption(centralDirectoryOutputStream,
-									outputStream.archivePath(), zipOptions);
-					centralDirectoryOutputStream = cryptoOutputStream;
-				}
-				if (zipOptions.isCompressCentralDirectory()) {
-					switch (zipOptions.getAlgorithm()) {
-						case STORE:
-							break;
-						case DEFLATE:
-						case DEFLATE64:
-							deflateOutputStream = new DeflateOutputStream(centralDirectoryOutputStream,
-									zipOptions.getAlgorithm() == CompressionAlgorithm.DEFLATE64,
-									zipOptions.getCompressionLevel());
-							centralDirectoryOutputStream = deflateOutputStream;
-							centralDirectoryCompressionMethod =
-									(zipOptions.getAlgorithm() == CompressionAlgorithm.DEFLATE64)
-											? ZipGlobals.COMP_DEFLATE64
-											: ZipGlobals.COMP_DEFLATE;
-							break;
-						case BZIP2:
-							countingOutputStream = new CountingOutputStream(centralDirectoryOutputStream);
-							bZip2OutputStream =
-									new BZip2OutputStream(countingOutputStream, Math.max(1, zipOptions.getCompressionLevel()));
-							centralDirectoryOutputStream = bZip2OutputStream;
-							centralDirectoryCompressionMethod = ZipGlobals.COMP_BZIP2;
-							break;
-						case LZMA1:
-							countingOutputStream = new CountingOutputStream(centralDirectoryOutputStream);
-							lzmaOutputStream = new LZMAOutputStream(countingOutputStream, zipOptions.getCompressionLevel());
-
-							centralDirectoryOutputStream = lzmaOutputStream;
-							centralDirectoryCompressionMethod = ZipGlobals.COMP_LZMA;
-							break;
-						case LZMA2:
-							countingOutputStream = new CountingOutputStream(centralDirectoryOutputStream);
-							xzOutputStream = new XZOutputStream(countingOutputStream, zipOptions.getCompressionLevel());
-
-							centralDirectoryOutputStream = xzOutputStream;
-							centralDirectoryCompressionMethod = ZipGlobals.COMP_XZ;
-							break;
-						default:
-							throw new ArchiveException(0x0000001A0021L, zipOptions.getAlgorithm());
-
-					}
-				}
-			}
-
-			switch (zipOptions.getCentralDirectoryHashAlgorithm()) {
-				case ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_NONE:
-					break;
-				case ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_CRC32:
-					crc = new CRC32();
-					break;
-				case ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_MD5:
-					digest = MessageDigest.getInstance("MD5", BC_PROVIDER);
-					break;
-				case ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_SHA1:
-					digest = MessageDigest.getInstance("SHA-1", BC_PROVIDER);
-					break;
-				case ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_RIPEMD160:
-					digest = MessageDigest.getInstance("RIPEMD160", BC_PROVIDER);
-					break;
-				case ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_SHA256:
-					digest = MessageDigest.getInstance("SHA-256", BC_PROVIDER);
-					break;
-				case ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_SHA384:
-					digest = MessageDigest.getInstance("SHA-384", BC_PROVIDER);
-					break;
-				case ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_SHA512:
-					digest = MessageDigest.getInstance("SHA-512", BC_PROVIDER);
-					break;
-				default:
-					throw new ArchiveException(0x0000001A001FL);
-			}
-		} catch (NoSuchAlgorithmException e) {
-			throw new ArchiveException(0x0000001A001FL, e);
-		}
-
-		try {
-			GeneralFileHeader generalFileHeader = headerQueue.poll();
-			while (generalFileHeader != null) {
-				byte[] headerBytes =
-						generalFileHeader.toByteArray(this.options.getCharset(), zipOptions.getZip64Mode());
-				if (centralDirectoryOutputStream == outputStream) {
-					outputStream.writeHeader(headerBytes);
-				} else {
-					centralDirectoryOutputStream.write(headerBytes);
-				}
-				if (crc != null) {
-					crc.update(headerBytes);
-				}
-				if (digest != null) {
-					digest.update(headerBytes);
-				}
-				centralDirectoryOriginalSize = Math.addExact(centralDirectoryOriginalSize, headerBytes.length);
-				generalFileHeader = headerQueue.poll();
-			}
-
-			if (deflateOutputStream != null) {
-				deflateOutputStream.finish();
-
-				compressedSize = deflateOutputStream.getBytesWritten();
-				uncompressedSize = deflateOutputStream.getBytesRead();
-			} else if (xzOutputStream != null) {
-				xzOutputStream.finish();
-
-				compressedSize = countingOutputStream.getCount();
-				uncompressedSize = centralDirectoryOriginalSize;
-			} else if (lzmaOutputStream != null) {
-				lzmaOutputStream.finish();
-
-				compressedSize = countingOutputStream.getCount();
-				uncompressedSize = centralDirectoryOriginalSize;
-			} else if (bZip2OutputStream != null) {
-				bZip2OutputStream.finish();
-
-				compressedSize = countingOutputStream.getCount();
-				uncompressedSize = centralDirectoryOriginalSize;
-			} else {
-				compressedSize = centralDirectoryOriginalSize;
-				uncompressedSize = centralDirectoryOriginalSize;
-			}
-
-			if (cryptoOutputStream != null) {
-				cryptoOutputStream.finish();
-			}
-		} finally {
-			if (deflateOutputStream != null) {
-				deflateOutputStream.release();
-			}
-		}
-
-		outputStream.endCentralDirectory();
-
-		final long centralDirectorySize = outputStream.getTotalSize() - centralDirectoryStart,
-				centralDirectoryStartDisk = outputStream.getCentralDirectoryStartDisk(),
-				centralDirectoryOffset = outputStream.getCentralDirectoryOffset();
-
-		Zip64EndCentralDirectory.Protection protection = null;
-		if (protectionCentralDirectory) {
-			protection = new Zip64EndCentralDirectory.Protection();
-
-			boolean encryptedCentralDirectory = cryptoOutputStream != null;
-			protection.setCompressionMethod(centralDirectoryCompressionMethod);
-			protection.setAlgorithm(encryptedCentralDirectory
-					? zipOptions.getCentralDirectoryEncryptionAlgorithm()
-					: ZipGlobals.ZIP64_HEADER_ENC_ALGORITHM_NONE);
-			protection.setKeyBitLength(encryptedCentralDirectory ? zipOptions.getCentralDirectoryKeyBitLength() : 0);
-			protection.setFlags(encryptedCentralDirectory ? cryptoOutputStream.getEncryptionInfo().getFlags() : 0);
-
-			protection.setCompressedSize(compressedSize);
-			protection.setUncompressedSize(uncompressedSize);
-
-			protection.setHashAlgorithm(zipOptions.getCentralDirectoryHashAlgorithm());
-			if (zipOptions.getCentralDirectoryHashAlgorithm() == ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_NONE) {
-				protection.setHashData(new byte[0]);
-			} else if (zipOptions.getCentralDirectoryHashAlgorithm() == ZipGlobals.ZIP64_HEADER_HASH_ALGORITHM_CRC32) {
-				if (crc == null) {
-					throw new ArchiveException(0x0000001A001FL);
-				} else {
-					protection.setHashData(ByteBuffer.allocate(Integer.BYTES)
-							.order(ByteOrder.LITTLE_ENDIAN)
-							.putInt((int) crc.getValue())
-							.array());
-				}
-			} else {
-				if (digest == null) {
-					throw new ArchiveException(0x0000001A001FL);
-				}
-				protection.setHashData(digest.digest());
-			}
-		}
-
-		byte[] commentBytes = this.endOfCentralDirectory.getCommentBytes();
-		if (commentBytes.length > ZipGlobals.ZIP_16_LIMIT) {
-			throw new IOException("ZIP archive comment exceeds 65535 bytes");
-		}
-
-		final long endOfCentralDirectoryLength = 22L + commentBytes.length;
-		outputStream.ensureFits(endOfCentralDirectoryLength);
-
-		final boolean zip64,
-				required = protection != null
-						|| outputStream.diskNumber() >= ZipGlobals.ZIP_16_LIMIT
-						|| centralDirectoryStartDisk >= ZipGlobals.ZIP_16_LIMIT
-						|| outputStream.diskEntries() >= ZipGlobals.ZIP_16_LIMIT
-						|| entryCount >= ZipGlobals.ZIP_16_LIMIT
-						|| centralDirectorySize >= ZipGlobals.ZIP_64_LIMIT
-						|| centralDirectoryOffset >= ZipGlobals.ZIP_64_LIMIT;
-
-		switch (zipOptions.getZip64Mode()) {
-			case ALWAYS:
-				zip64 = true;
-				break;
-			case AUTO:
-				zip64 = required;
-				break;
-			case NEVER:
-				if (required) {
-					throw new IOException("ZIP64 is required, but Zip64Mode is NEVER");
-				}
-				zip64 = false;
-				break;
-			default:
-				throw new ArchiveException(0x0000001A0044L);
-		}
-
-		final boolean transformed = (protection != null && (protection.compressed() || protection.encrypted()));
-		Zip64EndCentralDirectory zip64EndCentralDirectory = null;
-		byte[] locatorBytes = new byte[0];
-
-		if (zip64) {
-			final long length = 56L + (protection == null ? 0L : 28L + protection.getHashData().length);
-			outputStream.ensureFits(length);
-
-			final long diskNumber = outputStream.diskNumber(), diskOffset = outputStream.offset();
-
-			int extractNeeded = protection == null ? ZipGlobals.ZIP_64_VERSION : ZipGlobals.ZIP_64_VERSION_2;
-			if (protection != null
-					&& (protection.getAlgorithm() == ZipGlobals.ZIP64_HEADER_ENC_ALGORITHM_BLOWFISH
-					|| protection.getAlgorithm() == ZipGlobals.ZIP64_HEADER_ENC_ALGORITHM_TWOFISH)) {
-				extractNeeded = 63;
-			}
-			if (zipOptions.getAlgorithm() == CompressionAlgorithm.LZMA1) {
-				extractNeeded = 63;
-			}
-			int hostSystem;
-			if (SystemUtils.isMacOS()) {
-				hostSystem = 19;
-			} else if (SystemUtils.isUnix()) {
-				hostSystem = 3;
-			} else {
-				hostSystem = 0;
-			}
-
-			Zip64EndCentralDirectory.Record record = new Zip64EndCentralDirectory.Record();
-
-			record.setDiskNumber(diskNumber);
-			record.setCentralDirectoryStartDisk(centralDirectoryStartDisk);
-			record.setCentralDirectoryOffset(centralDirectoryOffset);
-			record.setCentralDirectorySize(centralDirectorySize);
-			record.setEntriesOnThisDisk(transformed ? 0L : outputStream.diskEntries());
-			record.setTotalEntries(entryCount);
-			record.setExtractNeeded(extractNeeded);
-			record.setMadeVersion((hostSystem << 8) | extractNeeded);
-			record.setRecordSize(length - 12L);
-			record.setExtensibleDataSector(new byte[0]);
-
-			byte[] recordBytes = record.toByteArray(protection);
-			if (recordBytes.length != length) {
-				throw new IOException("Unexpected ZIP64 EOCD record length");
-			}
-
-			outputStream.write(recordBytes);
-
-			outputStream.ensureFits(20L + endOfCentralDirectoryLength);
-
-			Zip64EndCentralDirectory.Locator locator = new Zip64EndCentralDirectory.Locator();
-
-			locator.setZip64EndRecordDiskNumber(diskNumber);
-			locator.setZip64EndRecordOffset(diskOffset);
-			locator.setTotalNumberOfDisks(outputStream.diskCount());
-
-			zip64EndCentralDirectory = new Zip64EndCentralDirectory(record, locator);
-			zip64EndCentralDirectory.setProtection(protection);
-
-			locatorBytes = locator.toByteArray();
-		}
-
-		EndCentralDirectoryRecord endCentralDirectoryRecord = new EndCentralDirectoryRecord();
-
-		endCentralDirectoryRecord.setCommentBytes(commentBytes);
-		endCentralDirectoryRecord.setDiskNumber((int) Math.min(outputStream.diskNumber(), ZipGlobals.ZIP_16_LIMIT));
-		endCentralDirectoryRecord.setCentralDirectoryStartDisk((int) Math.min(centralDirectoryStartDisk, ZipGlobals.ZIP_16_LIMIT));
-
-		if (transformed) {
-			endCentralDirectoryRecord.setEntriesOnThisDisk(0);
-			endCentralDirectoryRecord.setTotalEntries(ZipGlobals.ZIP_16_LIMIT);
-		} else {
-			endCentralDirectoryRecord.setEntriesOnThisDisk((int) Math.min(outputStream.diskEntries(), ZipGlobals.ZIP_16_LIMIT));
-			endCentralDirectoryRecord.setTotalEntries((int) Math.min(entryCount, ZipGlobals.ZIP_16_LIMIT));
-		}
-
-		endCentralDirectoryRecord.setCentralDirectorySize(Math.min(centralDirectorySize, ZipGlobals.ZIP_64_LIMIT));
-		endCentralDirectoryRecord.setCentralDirectoryOffset(Math.min(centralDirectoryOffset, ZipGlobals.ZIP_64_LIMIT));
-
-		outputStream.write(RawUtils.join(locatorBytes, endCentralDirectoryRecord.toByteArray()));
-
+		EndCentralDirectoryRecord endRecord = new EndCentralDirectoryRecord();
+		endRecord.setCommentBytes(this.endOfCentralDirectory.getCommentBytes());
+		Zip64EndCentralDirectory zip64EndCentralDirectory =
+				writeCentralDirectory(outputStream, headerQueue, this.options, zipOptions, endRecord);
 		if (override) {
 			this.zip64EndCentralDirectory = zip64EndCentralDirectory;
-			this.endOfCentralDirectory = endCentralDirectoryRecord;
+			this.endOfCentralDirectory = endRecord;
 		}
 	}
 
@@ -3932,6 +4564,11 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 		}
 	}
 
+	/**
+	 * <h2 class="en-US">File visitor for temporary archive files</h2>
+	 *
+	 * <h2 class="zh-CN">用于遍历归档临时文件的访问器</h2>
+	 */
 	private static final class TemporaryFileVisitor extends SimpleFileVisitor<Path> {
 
 		@Override
@@ -3952,6 +4589,244 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 
 			Files.delete(directory);
 			return FileVisitResult.CONTINUE;
+		}
+	}
+
+	/**
+	 * <h2 class="en-US">Input stream with data validation</h2>
+	 * <h2 class="zh-CN">带有数据验证的输入流</h2>
+	 *
+	 * @author Steven Wee	<a href="mailto:wmkm0113@gmail.com">wmkm0113@gmail.com</a>
+	 * @version $Revision: 1.0.0 $ $Date: Oct 26, 2026 09:37:28 $
+	 */
+	private static final class EntryVerificationInputStream extends AbstractFilterInputStream {
+
+		/**
+		 * <span class="en-US">Expected size</span>
+		 * <span class="zh-CN">预期长度</span>
+		 */
+		private final long expectedSize;
+		/**
+		 * <span class="en-US">Compressed size</span>
+		 * <span class="zh-CN">压缩长度</span>
+		 */
+		private final long compressedSize;
+		/**
+		 * <span class="en-US">Archive security limit</span>
+		 * <span class="zh-CN">归档安全限制</span>
+		 */
+		private final ArchiveLimit archiveLimit;
+		/**
+		 * <span class="en-US">Expected CRC</span>
+		 * <span class="zh-CN">预期 CRC</span>
+		 */
+		private final long expectedCrc;
+		/**
+		 * <span class="en-US">Verify CRC flag</span>
+		 * <span class="zh-CN">验证 CRC 标记</span>
+		 */
+		private final boolean verifyCrc;
+
+		/**
+		 * <span class="en-US">CRC calculator</span>
+		 * <span class="zh-CN">CRC 计算器</span>
+		 */
+		private final CRC32 crc32 = new CRC32();
+
+		/**
+		 * <span class="en-US">Read size</span>
+		 * <span class="zh-CN">读取长度</span>
+		 */
+		private long readSize;
+		/**
+		 * <span class="en-US">Finish flag</span>
+		 * <span class="zh-CN">完成标记</span>
+		 */
+		private boolean finished;
+
+		/**
+		 * <h3 class="en-US">Private constructor method for the input stream with data validation</h3>
+		 * <h3 class="zh-CN">带有数据验证的输入流的私有构造方法</h3>
+		 *
+		 * @param inputStream    <span class="en-US">Input stream</span>
+		 *                       <span class="zh-CN">输入流</span>
+		 * @param expectedSize   <span class="en-US">Expected size</span>
+		 *                       <span class="zh-CN">预期长度</span>
+		 * @param compressedSize <span class="en-US">Compressed size</span>
+		 *                       <span class="zh-CN">压缩长度</span>
+		 * @param archiveLimit   <span class="en-US">Archive security limit</span>
+		 *                       <span class="zh-CN">归档安全限制</span>
+		 * @param expectedCrc    <span class="en-US">Expected CRC</span>
+		 *                       <span class="zh-CN">预期 CRC</span>
+		 * @param verifyCrc      <span class="en-US">Verify CRC flag</span>
+		 *                       <span class="zh-CN">验证 CRC 标记</span>
+		 */
+		EntryVerificationInputStream(final InputStream inputStream, final long expectedSize, final long compressedSize,
+		                             final ArchiveLimit archiveLimit, final long expectedCrc, final boolean verifyCrc) {
+			super(Objects.requireNonNull(inputStream));
+			this.expectedSize = expectedSize;
+			this.compressedSize = compressedSize;
+			this.archiveLimit = Objects.requireNonNull(archiveLimit);
+			this.expectedCrc = expectedCrc;
+			this.verifyCrc = verifyCrc;
+		}
+
+		@Override
+		public int read() throws IOException {
+			if (this.finished) {
+				return -1;
+			}
+
+			int value = this.in.read();
+			if (value < 0) {
+				this.finishEntry();
+				return -1;
+			}
+
+			byte[] data = {(byte) value};
+			this.account(data, 0, 1);
+			return value;
+		}
+
+		@Override
+		public int read(final byte[] buffer, final int offset, final int length) throws IOException {
+			Objects.checkFromIndexSize(offset, length, buffer.length);
+			if (length == 0) {
+				return 0;
+			}
+			if (this.finished) {
+				return -1;
+			}
+			int readLength = this.in.read(buffer, offset, length);
+			if (readLength < 0) {
+				this.finishEntry();
+				return -1;
+			}
+			if (readLength > 0) {
+				this.account(buffer, offset, readLength);
+			}
+			return readLength;
+		}
+
+		@Override
+		protected void executeClose() throws IOException {
+			this.finishEntry();
+		}
+
+		/**
+		 * <h3 class="en-US">Update the entry byte counts and verification state</h3>
+		 *
+		 * <h3 class="zh-CN">更新条目字节计数和校验状态</h3>
+		 *
+		 * @param buffer <span class="en-US">Buffer containing decoded entry bytes</span>
+		 *               <span class="zh-CN">存放已解码条目数据的缓冲区</span>
+		 * @param offset <span class="en-US">Offset</span>
+		 *               <span class="zh-CN">缓冲区或数据的字节偏移量</span>
+		 * @param length <span class="en-US">Length</span>
+		 *               <span class="zh-CN">数据长度（字节）</span>
+		 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+		 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+		 */
+		private void account(final byte[] buffer, final int offset, final int length) throws IOException {
+			try {
+				this.readSize = Math.addExact(this.readSize, length);
+			} catch (ArithmeticException e) {
+				throw new ArchiveException(0x0000001A002FL, e);
+			}
+
+			if (this.readSize > this.expectedSize) {
+				throw new ArchiveException(0x0000001A002FL);
+			}
+
+			if (this.readSize > this.archiveLimit.getMaxEntryBytes()) {
+				throw new ArchiveException(0x0000001A0030L);
+			}
+
+			if (compressionRatioExceeded(this.readSize, this.compressedSize, this.archiveLimit.getMaxCompressionRatio())) {
+				throw new ArchiveException(0x0000001A0031L);
+			}
+
+			this.crc32.update(buffer, offset, length);
+		}
+
+		/**
+		 * <h3 class="en-US">Verify the completed entry against its declared metadata</h3>
+		 *
+		 * <h3 class="zh-CN">用声明的元数据校验已读取的完整条目</h3>
+		 *
+		 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+		 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+		 */
+		private void finishEntry() throws IOException {
+			if (this.finished) {
+				return;
+			}
+
+			this.finished = true;
+			IOException failure = null;
+
+			try {
+				this.in.close();
+			} catch (IOException e) {
+				failure = e;
+			}
+
+			if (this.readSize != this.expectedSize) {
+				failure = merge(failure, new ArchiveException(0x0000001A002FL));
+			}
+
+			if (this.verifyCrc && this.crc32.getValue() != this.expectedCrc) {
+				failure = merge(failure, new ArchiveException(0x0000001A0032L));
+			}
+
+			if (failure != null) {
+				throw failure;
+			}
+		}
+
+		/**
+		 * <h3 class="en-US">Test whether the entry exceeds the allowed compression ratio</h3>
+		 *
+		 * <h3 class="zh-CN">判断条目是否超过允许的压缩比</h3>
+		 *
+		 * @param uncompressedSize <span class="en-US">Uncompressed size</span>
+		 *                         <span class="zh-CN">未压缩字节数</span>
+		 * @param compressedSize <span class="en-US">Compressed size</span>
+		 *                       <span class="zh-CN">压缩后长度（字节）</span>
+		 * @param maxCompressionRatio <span class="en-US">Max compression ratio</span>
+		 *                            <span class="zh-CN">允许的最大压缩比</span>
+		 * @return <span class="en-US">Whether the compression ratio exceeds the limit</span>
+		 *         <span class="zh-CN">压缩比是否超过上限</span>
+		 */
+		private static boolean compressionRatioExceeded(final long uncompressedSize, final long compressedSize,
+		                                                final double maxCompressionRatio) {
+			if (uncompressedSize <= 0L) {
+				return false;
+			}
+			if (compressedSize <= 0L) {
+				return true;
+			}
+			return (double) uncompressedSize / compressedSize > maxCompressionRatio;
+		}
+
+		/**
+		 * <h3 class="en-US">Combine I/O failures while retaining suppressed exceptions</h3>
+		 *
+		 * <h3 class="zh-CN">合并 I/O 错误并保留受抑制的异常</h3>
+		 *
+		 * @param first <span class="en-US">First</span>
+		 *              <span class="zh-CN">第一个比较对象</span>
+		 * @param second <span class="en-US">Second</span>
+		 *               <span class="zh-CN">第二个比较对象</span>
+		 * @return <span class="en-US">Combined I/O failure</span>
+		 *         <span class="zh-CN">合并后的 I/O 异常</span>
+		 */
+		private static IOException merge(final IOException first, final IOException second) {
+			if (first == null) {
+				return second;
+			}
+			first.addSuppressed(second);
+			return first;
 		}
 	}
 
@@ -3984,7 +4859,41 @@ public final class ZipAdaptor extends ArchiveAdaptor {
 		}
 	}
 
+	/**
+	 * <h2 class="en-US">ZIP editing session states</h2>
+	 *
+	 * <h2 class="zh-CN">ZIP 编辑会话状态</h2>
+	 */
 	private enum SessionState {
-		ACTIVE, COMMITING, COMMITTED, ROLLED_BACK, FAILED, CLOSED
+		/**
+		 * <span class="en-US">Archive session accepting changes</span>
+		 * <span class="zh-CN">归档会话可接受修改</span>
+		 */
+		ACTIVE,
+		/**
+		 * <span class="en-US">Commit in progress</span>
+		 * <span class="zh-CN">会话正在提交更改</span>
+		 */
+		COMMITING,
+		/**
+		 * <span class="en-US">Changes have been committed</span>
+		 * <span class="zh-CN">会话已提交</span>
+		 */
+		COMMITTED,
+		/**
+		 * <span class="en-US">Staged changes have been rolled back</span>
+		 * <span class="zh-CN">会话已回滚</span>
+		 */
+		ROLLED_BACK,
+		/**
+		 * <span class="en-US">Session terminated with a failure</span>
+		 * <span class="zh-CN">会话已失败</span>
+		 */
+		FAILED,
+		/**
+		 * <span class="en-US">Session has been closed</span>
+		 * <span class="zh-CN">会话已关闭</span>
+		 */
+		CLOSED
 	}
 }

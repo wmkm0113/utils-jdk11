@@ -37,6 +37,10 @@ import java.util.TimeZone;
  */
 public final class ZipOptions implements Serializable {
 
+	/**
+	 * <span class="en-US">Serial version uid</span>
+	 * <span class="zh-CN">Java 序列化版本标识</span>
+	 */
 	private static final long serialVersionUID = -8821386995756396819L;
 	/**
 	 * <span class="en-US">Folder, file name and comment charset encoding</span>
@@ -421,10 +425,23 @@ public final class ZipOptions implements Serializable {
 		return this.zip64Mode;
 	}
 
+	/**
+	 * <h3 class="en-US">Create a builder initialized with these ZIP options</h3>
+	 *
+	 * <h3 class="zh-CN">以当前 ZIP 选项初始化构建器</h3>
+	 *
+	 * @return <span class="en-US">Builder initialized from the current options</span>
+	 *         <span class="zh-CN">使用当前选项初始化的构建器</span>
+	 */
 	public Builder cloneBuilder() {
 		return new Builder(this);
 	}
 
+	/**
+	 * <h2 class="en-US">Builder for ZIP options</h2>
+	 *
+	 * <h2 class="zh-CN">ZIP 选项构建器</h2>
+	 */
 	public static final class Builder implements org.nervousync.builder.Builder<ZipOptions> {
 
 		/**
@@ -495,9 +512,22 @@ public final class ZipOptions implements Serializable {
 		 */
 		private Zip64Mode zip64Mode = Zip64Mode.AUTO;
 
+		/**
+		 * <h3 class="en-US">Initialize the ZIP options builder</h3>
+		 *
+		 * <h3 class="zh-CN">初始化 ZIP 选项构建器</h3>
+		 */
 		private Builder() {
 		}
 
+		/**
+		 * <h3 class="en-US">Initialize the ZIP options builder</h3>
+		 *
+		 * <h3 class="zh-CN">初始化 ZIP 选项构建器</h3>
+		 *
+		 * @param zipOptions <span class="en-US">ZIP options</span>
+		 *                   <span class="zh-CN">ZIP 配置</span>
+		 */
 		private Builder(final ZipOptions zipOptions) {
 			this.charsetEncoding = zipOptions.charsetEncoding;
 			this.compressionMethod = zipOptions.compressionMethod;

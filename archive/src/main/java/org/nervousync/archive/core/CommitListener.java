@@ -15,15 +15,28 @@
  * limitations under the License.
  */
 
-package org.nervousync.archive.enumerations;
+package org.nervousync.archive.core;
 
 /**
- * <h2 class="en-US">Enumeration value of the open mode</h2>
- * <h2 class="zh-CN">打开模式枚举值</h2>
+ * <h2 class="en-US">Archive file commit listener interface</h2>
+ * <h2 class="zh-CN">归档文件提交监听接口</h2>
  *
  * @author Steven Wee	<a href="mailto:wmkm0113@gmail.com">wmkm0113@gmail.com</a>
  * @version $Revision: 1.0.0 $ $Date: Oct 26, 2026 09:37:28 $
  */
-public enum OpenMode {
-	READ, CREATE, EDIT
+@FunctionalInterface
+public interface CommitListener {
+
+	/**
+	 * <h3 class="en-US">Called before the member body and after each copied chunk.</h3>
+	 * <h3 class="zh-CN">在条目正文开始前和每一块复制完成后调用。</h3>
+	 *
+	 * @param entryPath         <span class="en-US">published member name</span>
+	 *                          <span class="zh-CN"></span>
+	 * @param storedBytesCopied <span class="en-US">stored payload bytes copied for this member, before whole-archive compression</span>
+	 *                          <span class="zh-CN"></span>
+	 * @return <span class="en-US"><code>true</code> to continue, <code>false</code> to cancel before publication</span>
+	 * <span class="zh-CN"></span>
+	 */
+	boolean onProgress(final String entryPath, long storedBytesCopied);
 }

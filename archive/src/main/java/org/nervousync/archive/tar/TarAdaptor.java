@@ -18,11 +18,12 @@
 package org.nervousync.archive.tar;
 
 import jakarta.annotation.Nonnull;
+import org.nervousync.archive.ArchiveDescriptor;
 import org.nervousync.archive.ArchiveEntry;
 import org.nervousync.archive.ArchiveFile;
+import org.nervousync.archive.DataFile;
 import org.nervousync.archive.adaptor.ArchiveAdaptor;
-import org.nervousync.archive.commons.TarGlobals;
-import org.nervousync.archive.core.DataFile;
+import org.nervousync.archive.core.CommitListener;
 import org.nervousync.archive.data.LocalDataFile;
 import org.nervousync.archive.core.ResourceReader;
 import org.nervousync.archive.core.ResourceWriter;
@@ -32,13 +33,13 @@ import org.nervousync.archive.options.ArchiveLimit;
 import org.nervousync.archive.options.ArchiveOptions;
 import org.nervousync.archive.options.ExtractOptions;
 import org.nervousync.archive.tar.io.TarArchiveInputStream;
+import org.nervousync.archive.tar.io.TarSplitInputStream;
 import org.nervousync.archive.tar.io.TarArchiveOutputStream;
-import org.nervousync.archive.tar.models.header.HeaderBlock;
 import org.nervousync.archive.tar.resource.TarEntryResourceReader;
 import org.nervousync.archive.tar.resource.TarEntryResourceWriter;
 import org.nervousync.archive.zip.io.BoundedInputStream;
 import org.nervousync.commons.Globals;
-import org.nervousync.exceptions.builder.BuilderException;
+import org.nervousync.enumerations.archive.OpenMode;
 import org.nervousync.utils.commons.FileUtils;
 import org.nervousync.utils.commons.StringUtils;
 
@@ -48,8 +49,6 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.time.DateTimeException;
-import java.time.Instant;
 import java.util.*;
 
 /**
@@ -83,42 +82,42 @@ public final class TarAdaptor extends ArchiveAdaptor {
 	 * <span class="en-US">Enumeration value of the compression framing</span>
 	 * <span class="zh-CN">压缩架构枚举值</span>
 	 */
-	private final CompressionFraming framing;
+	private final ArchiveDescriptor descriptor;
 	/**
 	 * <span class="en-US">Entry data offset mapping table</span>
 	 * <span class="zh-CN">条目数据偏移映射表</span>
 	 */
 	private final Map<String, Long> dataOffsets = new HashMap<>();
 	/**
+	 * <span class="en-US">Resolved TAR member names in header order, including duplicates.</span>
+	 * <span class="zh-CN">按文件头顺序保存解析后的 TAR 条目名，保留重复项。</span>
+	 */
+	private final List<String> memberPaths = new ArrayList<>();
+	/**
 	 * <span class="en-US">Split archive file paths list</span>
 	 * <span class="zh-CN">分卷文件路径列表</span>
 	 */
 	private final List<String> volumePaths;
-	/**
-	 * <span class="en-US">Metadata data bytes</span>
-	 * <span class="zh-CN">元数据字节数组</span>
-	 */
-	private long metadataBytes = 0L;
-	/**
-	 * <span class="en-US">Global PAX record mapping</span>
-	 * <span class="zh-CN">全局 PAX 记录映射</span>
-	 */
-	private final Map<String, String> globalMapping = new HashMap<>();
-	/**
-	 * <span class="en-US">Local record mapping table</span>
-	 * <span class="zh-CN">本地记录映射表</span>
-	 */
-	private final Map<String, String> localMapping = new HashMap<>();
 	/**
 	 * <span class="en-US">Registered entry resource writer</span>
 	 * <span class="zh-CN">注册的条目写入器</span>
 	 */
 	private final Map<String, TarEntryResourceWriter> writers = new LinkedHashMap<>();
 	/**
-	 * <span class="en-US">Whether local extension metadata awaits a member header.</span>
-	 * <span class="zh-CN">是否有局部扩展元数据正等待后续成员头。</span>
+	 * <span class="en-US">Queued entry path replacements</span>
+	 * <span class="zh-CN">暂存的条目重命名映射</span>
 	 */
-	private boolean pending = false;
+	private final Map<String, String> renames = new LinkedHashMap<>();
+	/**
+	 * <span class="en-US">Whether the TAR member index is available</span>
+	 * <span class="zh-CN">条目索引是否已建立</span>
+	 */
+	private boolean indexed = false;
+	/**
+	 * <span class="en-US">Failure recorded while building the member index</span>
+	 * <span class="zh-CN">建立索引时记录的异常</span>
+	 */
+	private IOException indexFailure;
 	/**
 	 * <span class="en-US">Output temporary directory</span>
 	 * <span class="zh-CN">输出临时目录</span>
@@ -129,6 +128,11 @@ public final class TarAdaptor extends ArchiveAdaptor {
 	 * <span class="zh-CN">提交标记</span>
 	 */
 	private boolean committed = false;
+	/**
+	 * <span class="en-US">Whether an archive commit is in progress</span>
+	 * <span class="zh-CN">正在执行归档提交</span>
+	 */
+	private boolean committing;
 	/**
 	 * <span class="en-US">Rolled back flag</span>
 	 * <span class="zh-CN">回滚标记</span>
@@ -150,27 +154,22 @@ public final class TarAdaptor extends ArchiveAdaptor {
 	 *                   <span class="zh-CN">归档选项</span>
 	 * @param tarOptions <span class="en-US">Tar options</span>
 	 *                   <span class="zh-CN">Tar 选项</span>
-	 * @param framing    <span class="en-US">Enumeration value of the compression framing</span>
-	 *                   <span class="zh-CN">压缩架构枚举值</span>
+	 * @param descriptor <span class="en-US">Archive descriptor</span>
+	 *                   <span class="zh-CN">归档描述器</span>
 	 * @throws IOException <span class="en-US">If an error occurs when open archive file</span>
 	 *                     <span class="zh-CN">打开归档文件出错</span>
 	 */
 	public TarAdaptor(@Nonnull final DataFile dataFile, @Nonnull final ArchiveOptions options,
-	                  @Nonnull final TarOptions tarOptions, @Nonnull final CompressionFraming framing) throws IOException {
+	                  @Nonnull final TarOptions tarOptions, @Nonnull final ArchiveDescriptor descriptor)
+			throws IOException {
 		super(dataFile.filePath(), dataFile.openMode());
 		this.dataFile = dataFile;
 		this.options = options;
 		this.tarOptions = tarOptions;
-		this.framing = framing;
+		this.descriptor = descriptor;
 		if (dataFile.openMode() == OpenMode.READ) {
 			this.volumePaths = TarAdaptor.volumePaths(dataFile, tarOptions);
-			FileInputStream fileStream =
-					(framing == CompressionFraming.RAW && !tarOptions.isSplitArchive()) ? dataFile.inputStream() : null;
-			try (InputStream inputStream = fileStream == null
-					? new TarArchiveInputStream(dataFile, framing, tarOptions, options.getCharset(), this.volumePaths)
-					: fileStream) {
-				this.buildIndex(inputStream);
-			}
+			this.ensureIndex();
 		} else {
 			this.volumePaths = List.of();
 			if (dataFile.openMode() == OpenMode.CREATE && tarOptions.isSplitArchive()
@@ -186,6 +185,22 @@ public final class TarAdaptor extends ArchiveAdaptor {
 		}
 	}
 
+	@Override
+	protected void prepareIndex() {
+		try {
+			this.ensureIndex();
+		} catch (IOException failure) {
+			throw new UncheckedIOException(failure);
+		}
+	}
+
+	@Override
+	@Nonnull
+	public List<String> entryList() {
+		this.prepareIndex();
+		return new ArrayList<>(this.memberPaths);
+	}
+
 	/**
 	 * <h3 class="en-US">Open a bounded reader for an indexed regular file.</h3>
 	 * <h3 class="zh-CN">为已建立索引的普通文件打开限长读取器。</h3>
@@ -193,7 +208,7 @@ public final class TarAdaptor extends ArchiveAdaptor {
 	 * @param archiveEntry <span class="en-US">Entry whose path identifies the indexed file.</span>
 	 *                     <span class="zh-CN">按路径定位索引项的条目。</span>
 	 * @return <span class="en-US">A reader, or an empty result for a missing entry, a non-file entry or an unknown offset.</span>
-	 *         <span class="zh-CN">条目读取器；条目不存在、不是普通文件或缺少偏移时返回空。</span>
+	 * <span class="zh-CN">条目读取器；条目不存在、不是普通文件或缺少偏移时返回空。</span>
 	 * @throws IOException <span class="en-US">If the adaptor is closed.</span>
 	 *                     <span class="zh-CN">适配器已关闭时抛出。</span>
 	 */
@@ -203,14 +218,17 @@ public final class TarAdaptor extends ArchiveAdaptor {
 		if (this.closed) {
 			throw new IOException("TAR adaptor is closed");
 		}
+		this.ensureIndex();
 		ArchiveEntry indexedEntry = this.entries.get(archiveEntry.getEntryPath());
 		long offset = this.dataOffsets.getOrDefault(archiveEntry.getEntryPath(), Globals.DEFAULT_VALUE_LONG);
 		if (indexedEntry == null || indexedEntry.getEntryType() != EntryType.FILE
 				|| offset == Globals.DEFAULT_VALUE_LONG) {
 			return Optional.empty();
 		}
-		return Optional.of(new TarEntryResourceReader(this.dataFile, this.framing, this.tarOptions, indexedEntry,
-				offset, this.options.getCharset(), this.volumePaths));
+		return Optional.of(
+				new TarEntryResourceReader(this.dataFile, this.descriptor.getCompression().getFraming(),
+						this.tarOptions, indexedEntry,
+						offset, this.options.getCharset(), this.volumePaths));
 	}
 
 	/**
@@ -219,10 +237,10 @@ public final class TarAdaptor extends ArchiveAdaptor {
 	 *
 	 * @param entryPath <span class="en-US">Relative path in the archive.</span>
 	 *                  <span class="zh-CN">归档内相对路径。</span>
-	 * @param comment <span class="en-US">Ignored for TAR members.</span>
-	 *                <span class="zh-CN">TAR 条目忽略此参数。</span>
+	 * @param comment   <span class="en-US">Ignored for TAR members.</span>
+	 *                  <span class="zh-CN">TAR 条目忽略此参数。</span>
 	 * @return <span class="en-US">A writer for the normalized path.</span>
-	 *         <span class="zh-CN">规范化路径对应的写入器。</span>
+	 * <span class="zh-CN">规范化路径对应的写入器。</span>
 	 * @throws IOException <span class="en-US">If writing is unavailable, the path is invalid or staging fails.</span>
 	 *                     <span class="zh-CN">当前状态不可写、路径无效或暂存失败时抛出。</span>
 	 */
@@ -238,8 +256,8 @@ public final class TarAdaptor extends ArchiveAdaptor {
 	 * <h3 class="en-US">Stage a directory tree, preserving supported file and link types.</h3>
 	 * <h3 class="zh-CN">暂存目录树，保留支持的文件与链接类型。</h3>
 	 *
-	 * @param rootPath <span class="en-US">Archive path prefix, or an empty string for the archive root.</span>
-	 *                 <span class="zh-CN">归档内路径前缀，空字符串表示归档根。</span>
+	 * @param rootPath   <span class="en-US">Archive path prefix, or an empty string for the archive root.</span>
+	 *                   <span class="zh-CN">归档内路径前缀，空字符串表示归档根。</span>
 	 * @param folderPath <span class="en-US">Source directory on disk.</span>
 	 *                   <span class="zh-CN">磁盘上的源目录。</span>
 	 * @throws IOException <span class="en-US">If writing is unavailable or the tree cannot be staged.</span>
@@ -375,8 +393,8 @@ public final class TarAdaptor extends ArchiveAdaptor {
 	 * <h3 class="en-US">Extract indexed entries below the destination in READ mode.</h3>
 	 * <h3 class="zh-CN">在 READ 模式下将索引中的条目解压到目标目录。</h3>
 	 *
-	 * @param path <span class="en-US">Extraction root directory.</span>
-	 *             <span class="zh-CN">解压根目录。</span>
+	 * @param path    <span class="en-US">Extraction root directory.</span>
+	 *                <span class="zh-CN">解压根目录。</span>
 	 * @param options <span class="en-US">Directory creation, overwrite, link and metadata policies.</span>
 	 *                <span class="zh-CN">目录创建、覆盖、链接和元数据策略。</span>
 	 * @throws IOException <span class="en-US">If the archive is unreadable, a destination is unsafe or extraction fails.</span>
@@ -485,8 +503,8 @@ public final class TarAdaptor extends ArchiveAdaptor {
 		Deque<Path> published = new ArrayDeque<>();
 		if (!files.isEmpty()) {
 			try (InputStream input =
-					     new TarArchiveInputStream(this.dataFile, this.framing, this.tarOptions,
-							     this.options.getCharset(), this.volumePaths)) {
+					     new TarSplitInputStream(this.dataFile, this.descriptor.getCompression().getFraming(),
+							     this.tarOptions, this.options.getCharset(), this.volumePaths)) {
 				byte[] buffer = new byte[Globals.DEFAULT_BUFFER_SIZE];
 				long position = 0L;
 
@@ -500,8 +518,8 @@ public final class TarAdaptor extends ArchiveAdaptor {
 					discardFully(input, offset - position, buffer);
 					BoundedInputStream body = new BoundedInputStream(input, entry.getUncompressedSize());
 					try (TarEntryResourceReader reader =
-							     new TarEntryResourceReader(this.dataFile, this.framing, this.tarOptions, entry,
-									     offset, this.options.getCharset(), this.volumePaths)) {
+							     new TarEntryResourceReader(this.dataFile, this.descriptor.getCompression().getFraming(),
+									     this.tarOptions, entry, offset, this.options.getCharset(), this.volumePaths)) {
 						if (reader.extract(item.getKey(), options, body) && linksBySource.containsKey(item.getKey())) {
 							published.addLast(item.getKey());
 						}
@@ -605,30 +623,64 @@ public final class TarAdaptor extends ArchiveAdaptor {
 	 */
 	@Override
 	public void remove(final ArchiveEntry archiveEntry) throws IOException {
-
+		throw new ArchiveException(0x0000001A004FL);
 	}
 
 	/**
-	 * <h3 class="en-US">Commit staged CREATE entries. A split set is published atomically as a new directory. An EDIT session can only commit with no active entries.</h3>
-	 * <h3 class="zh-CN">提交 CREATE 模式下暂存的条目。分卷作为新目录原子发布。EDIT 模式仅可在没有待写条目时提交。</h3>
+	 * <h3 class="en-US">Commit staged CREATE entries. A split set is published atomically as a new directory. Single-archive EDIT sessions can publish staged renames.</h3>
+	 * <h3 class="zh-CN">提交 CREATE 模式下暂存的条目。分卷作为新目录原子发布。单卷 EDIT 会话可以提交已暂存的重命名。</h3>
 	 *
 	 * @throws IOException <span class="en-US">If the mode or state prevents commit, a limit is exceeded, or writing or publication fails.</span>
 	 *                     <span class="zh-CN">模式或状态不允许提交、超出限制、写入或发布失败时抛出。</span>
 	 */
 	@Override
-	public synchronized void commit() throws IOException {
+	public synchronized void commit(final CommitListener listener) throws IOException {
+		this.ensureOutsideCommit();
+		this.committing = true;
+		try {
+			this.commitStaged(listener);
+		} finally {
+			this.committing = false;
+		}
+	}
+
+	/**
+	 * <h3 class="en-US">Reject changes during a commit</h3>
+	 *
+	 * <h3 class="zh-CN">提交期间拒绝修改归档</h3>
+	 *
+	 * @throws IOException <span class="en-US">If a commit is already in progress</span>
+	 *                     <span class="zh-CN">已有提交正在进行时抛出</span>
+	 */
+	private void ensureOutsideCommit() throws IOException {
+		if (this.committing) {
+			throw new IOException("TAR commit already in progress");
+		}
+	}
+
+	/**
+	 * <h3 class="en-US">Publish the staged TAR changes</h3>
+	 *
+	 * <h3 class="zh-CN">提交已暂存的 TAR 修改</h3>
+	 *
+	 * @param listener <span class="en-US">Commit progress and cancellation listener</span>
+	 *                 <span class="zh-CN">提交进度和取消监听器</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
+	private void commitStaged(final CommitListener listener) throws IOException {
 		if (this.committed) {
 			return;
 		}
 		if (this.closed || this.rolledBack || this.openMode == OpenMode.READ) {
 			throw new IOException("TAR archive is not open for commit");
 		}
-		if (this.openMode == OpenMode.EDIT
+		if (this.openMode == OpenMode.EDIT && this.renames.isEmpty()
 				&& this.writers.values().stream().allMatch(TarEntryResourceWriter::isAborted)) {
 			this.committed = true;
 			return;
 		}
-		if (this.openMode != OpenMode.CREATE) {
+		if (this.openMode != OpenMode.CREATE && this.renames.isEmpty()) {
 			throw new IOException("TAR writing requires CREATE mode");
 		}
 		Path target = Path.of(this.getFilePath()).toAbsolutePath();
@@ -637,8 +689,12 @@ public final class TarAdaptor extends ArchiveAdaptor {
 		}
 		Path temporary = this.tempDirectory.resolve("archive.tmp");
 		TarArchiveOutputStream output =
-				new TarArchiveOutputStream(temporary.toString(), this.options, this.tarOptions, this.framing);
+				new TarArchiveOutputStream(temporary.toString(), this.options, this.tarOptions,
+						this.descriptor.getCompression().getFraming());
 		try (output) {
+			if (!this.renames.isEmpty()) {
+				this.writeRenamedEntries(output, listener);
+			}
 			long storedTotal = 0;
 			ArchiveLimit limit = this.options.getArchiveLimit();
 			long entryCount = 0L, totalBytes = 0L;
@@ -666,7 +722,7 @@ public final class TarAdaptor extends ArchiveAdaptor {
 				output.writeEntry(type, writer.path(), linkPath, payload, storedSize, writer.lastModified(),
 						metadata == null ? null : metadata.getLastAccessTime(),
 						metadata == null ? null : metadata.getCreationTime(),
-						metadata == null ? -1 : metadata.getUnixMode());
+						metadata == null ? -1 : metadata.getUnixMode(), listener);
 
 				totalBytes += size;
 				storedTotal += storedSize;
@@ -674,7 +730,7 @@ public final class TarAdaptor extends ArchiveAdaptor {
 			output.finish();
 		}
 		this.dataFile.close();
-		output.publish(target);
+		output.publish(target, this.dataFile);
 		this.committed = true;
 	}
 
@@ -687,6 +743,7 @@ public final class TarAdaptor extends ArchiveAdaptor {
 	 */
 	@Override
 	public synchronized void rollback() throws IOException {
+		this.ensureOutsideCommit();
 		if (this.committed) {
 			throw new IOException("TAR archive has already been committed");
 		}
@@ -703,6 +760,7 @@ public final class TarAdaptor extends ArchiveAdaptor {
 	 */
 	@Override
 	public synchronized void close() throws Exception {
+		this.ensureOutsideCommit();
 		this.closed = true;
 		try (this.dataFile) {
 			this.clearTempDirectory();
@@ -715,10 +773,10 @@ public final class TarAdaptor extends ArchiveAdaptor {
 	 *
 	 * @param dataFile <span class="en-US">Data provider used to discover sibling volumes.</span>
 	 *                 <span class="zh-CN">用于发现同目录卷的数据文件。</span>
-	 * @param options <span class="en-US">Split-volume pattern and optional comparator.</span>
-	 *                <span class="zh-CN">分卷正则及可选比较器。</span>
+	 * @param options  <span class="en-US">Split-volume pattern and optional comparator.</span>
+	 *                 <span class="zh-CN">分卷正则及可选比较器。</span>
 	 * @return <span class="en-US">An immutable list in read order, empty for a single archive.</span>
-	 *         <span class="zh-CN">按读取顺序排列的不可变列表，单卷归档返回空列表。</span>
+	 * <span class="zh-CN">按读取顺序排列的不可变列表，单卷归档返回空列表。</span>
 	 * @throws IOException <span class="en-US">If discovery fails, finds no matching volumes, or sorting fails.</span>
 	 *                     <span class="zh-CN">发现卷失败、没有匹配的卷或排序失败时抛出。</span>
 	 */
@@ -746,10 +804,10 @@ public final class TarAdaptor extends ArchiveAdaptor {
 	 *
 	 * @param inputStream <span class="en-US">Source TAR stream.</span>
 	 *                    <span class="zh-CN">TAR 源输入流。</span>
-	 * @param length <span class="en-US">Number of bytes to consume.</span>
-	 *               <span class="zh-CN">需要跳过的字节数。</span>
-	 * @param buffer <span class="en-US">Nonempty scratch buffer used for reading.</span>
-	 *               <span class="zh-CN">用于读取的非空缓冲区，长度必须大于零。</span>
+	 * @param length      <span class="en-US">Number of bytes to consume.</span>
+	 *                    <span class="zh-CN">需要跳过的字节数。</span>
+	 * @param buffer      <span class="en-US">Nonempty scratch buffer used for reading.</span>
+	 *                    <span class="zh-CN">用于读取的非空缓冲区，长度必须大于零。</span>
 	 * @throws IOException <span class="en-US">If input ends early or reading fails.</span>
 	 *                     <span class="zh-CN">数据提前结束或读取失败时抛出。</span>
 	 */
@@ -867,6 +925,37 @@ public final class TarAdaptor extends ArchiveAdaptor {
 	}
 
 	/**
+	 * <h3 class="en-US">Build the TAR index on first access</h3>
+	 * <h3 class="zh-CN">首次访问时建立 TAR 索引</h3>
+	 *
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
+	private synchronized void ensureIndex() throws IOException {
+		if (this.indexed || this.openMode == OpenMode.CREATE
+				|| (this.openMode == OpenMode.EDIT && this.tarOptions.isSplitArchive())) {
+			return;
+		}
+		if (this.closed) {
+			throw new IOException("TAR adaptor is closed");
+		}
+		if (this.indexFailure != null) {
+			throw new IOException("Cannot read TAR index", this.indexFailure);
+		}
+		CompressionFraming framing = this.descriptor.getCompression().getFraming();
+		try (InputStream input = framing == CompressionFraming.RAW && !this.tarOptions.isSplitArchive()
+				? this.dataFile.inputStream()
+				: new TarSplitInputStream(this.dataFile, framing, this.tarOptions,
+				this.options.getCharset(), this.volumePaths)) {
+			this.buildIndex(input);
+		} catch (IOException failure) {
+			this.indexFailure = failure;
+			throw failure;
+		}
+		this.indexed = true;
+	}
+
+	/**
 	 * <h3 class="en-US">Scanning and build index</h3>
 	 * <h3 class="zh-CN">扫描并构建索引</h3>
 	 *
@@ -876,198 +965,14 @@ public final class TarAdaptor extends ArchiveAdaptor {
 	 *                     <span class="zh-CN">数据错误</span>
 	 */
 	private void buildIndex(final InputStream inputStream) throws IOException {
-		byte[] headerBuffer = new byte[TarGlobals.LENGTH];
-		byte[] discardBuffer = new byte[Globals.DEFAULT_BUFFER_SIZE];
-		ArchiveLimit limit = this.options.getArchiveLimit();
-		FileChannel channel = (inputStream instanceof FileInputStream)
-				? ((FileInputStream) inputStream).getChannel()
-				: null;
-		long position = 0L, entryCount = 0L, totalBytes = 0L;
-
-		while (true) {
-			int count = inputStream.readNBytes(headerBuffer, 0, headerBuffer.length);
-			if (count == 0 && !this.options.isStrict()) {
-				if (this.pending) {
-					throw new EOFException("Missing TAR entry after local metadata");
-				}
-				return;
-			}
-			if (count != headerBuffer.length) {
-				throw new EOFException("Missing or truncated TAR header at " + position);
-			}
-
-			HeaderBlock block = new HeaderBlock(headerBuffer);
-			if (TarGlobals.LENGTH > Long.MAX_VALUE - position) {
-				throw new IOException("TAR logical offset overflow");
-			}
-			position += TarGlobals.LENGTH;
-			if (block.getKind() == HeaderBlock.Kind.ZERO_BLOCK) {
-				if (this.pending) {
-					throw new EOFException("Missing TAR entry after local metadata");
-				}
-				if (this.options.isStrict()) {
-					count = inputStream.readNBytes(headerBuffer, 0, headerBuffer.length);
-					if (count != headerBuffer.length
-							|| new HeaderBlock(headerBuffer).getKind() != HeaderBlock.Kind.ZERO_BLOCK) {
-						throw new IOException("Missing second TAR end block");
-					}
-				}
-				return;
-			}
-
-			if (block.getKind() == HeaderBlock.Kind.VOLUME_LABEL) {
-				continue;
-			}
-
-			EntryType type;
-			switch (block.getKind()) {
-				case LONG_NAME:
-				case LONG_LINK:
-				case PAX_LOCAL:
-				case PAX_GLOBAL:
-					long bodySize = block.getSize();
-					if (bodySize > TarGlobals.MAX_PAX_BODY) {
-						throw new IOException("TAR extension body exceeds limit");
-					}
-					long paddedLength = bodySize + ((TarGlobals.LENGTH - bodySize % TarGlobals.LENGTH) % TarGlobals.LENGTH);
-					if (paddedLength > Long.MAX_VALUE - position
-							|| TarGlobals.LENGTH + paddedLength > limit.getMaxHeaderBytes() - metadataBytes) {
-						throw new IOException("TAR extension metadata exceeds limit");
-					}
-					byte[] body = inputStream.readNBytes((int) bodySize);
-					if (body.length != bodySize) {
-						throw new EOFException("Truncated TAR extension body");
-					}
-					discardFully(inputStream, paddedLength - bodySize, discardBuffer);
-					this.metadataBytes += TarGlobals.LENGTH + paddedLength;
-					position += paddedLength;
-
-					boolean globalHeader = block.getKind() == HeaderBlock.Kind.PAX_GLOBAL;
-					if (block.getKind() == HeaderBlock.Kind.LONG_NAME || block.getKind() == HeaderBlock.Kind.LONG_LINK) {
-						int end = body.length;
-						while (end > 0 && body[end - 1] == 0) {
-							end--;
-						}
-						if (end == 0) {
-							throw new IOException("Empty GNU long name or link");
-						}
-						String value = this.options.getCharset().newDecoder().decode(ByteBuffer.wrap(body, 0, end)).toString();
-						if (value.indexOf('\0') >= 0) {
-							throw new IOException("Embedded NUL in GNU long name or link");
-						}
-						this.localMapping.put(block.getKind() == HeaderBlock.Kind.LONG_NAME ? "path" : "linkpath", value);
-					} else {
-						Map<String, String> fields = parseEntryPaxRecords(body, body.length);
-						Map<String, String> targetMapping = globalHeader ? this.globalMapping : this.localMapping;
-						for (String key : new String[]{"path", "linkpath", "size", "mtime", "atime", "LIBARCHIVE.creationtime"}) {
-							String value = fields.get(key);
-							if (value == null) {
-								continue;
-							}
-							if (value.indexOf('\0') >= 0) {
-								throw new IOException("Embedded NUL in PAX " + key);
-							}
-							if (globalHeader && StringUtils.isEmpty(value)) {
-								targetMapping.remove(key);
-							} else {
-								targetMapping.put(key, value);
-							}
-						}
-					}
-					if (!globalHeader) {
-						this.pending = true;
-					}
-					continue;
-				case FILE:
-				case CONTIGUOUS_FILE:
-					type = EntryType.FILE;
-					break;
-				case DIRECTORY:
-					type = EntryType.DIRECTORY;
-					break;
-				case SYMBOLIC_LINK:
-					type = EntryType.SYMBOLIC_LINK;
-					break;
-				case HARD_LINK:
-					type = EntryType.HARD_LINK;
-					break;
-				default:
-					throw new IOException("Unsupported TAR index header: " + block.getKind());
-			}
-
-			String path = this.localMapping.getOrDefault("path", this.globalMapping.get("path"));
-			if (StringUtils.isEmpty(path)) {
-				path = block.path(this.options.getCharset());
-			}
-			if (type == EntryType.FILE && path.endsWith("/")) {
-				type = EntryType.DIRECTORY;
-			}
-			String sizeText = this.localMapping.getOrDefault("size", this.globalMapping.get("size"));
-			long declaredSize = StringUtils.isEmpty(sizeText) ? block.getSize() : parsePaxNumber(sizeText);
-			long size = (type == EntryType.DIRECTORY) ? 0L : declaredSize;
-
-			String linkTarget = null;
-			if (type == EntryType.SYMBOLIC_LINK || type == EntryType.HARD_LINK) {
-				linkTarget = this.localMapping.getOrDefault("linkpath", this.globalMapping.get("linkpath"));
-				if (StringUtils.isEmpty(linkTarget)) {
-					linkTarget = block.linkName(this.options.getCharset());
-				}
-				if (linkTarget.length() > limit.getMaxNameCharacters() || size != 0) {
-					throw new IOException("Unsupported TAR link metadata: " + path);
-				}
-			}
-
-			Instant lastModified = this.paxTime("mtime", block.getLastModified());
-			Instant lastAccess =
-					"".equalsIgnoreCase(this.localMapping.get("atime"))
-							? null
-							: this.paxTime("atime", block.getLastAccess());
-			Instant creationTime = this.paxTime("LIBARCHIVE.creationtime", null);
-
-			this.pending = false;
-			this.localMapping.clear();
-
-			if (++entryCount > limit.getMaxEntries() || path.length() > limit.getMaxNameCharacters()
-					|| size > limit.getMaxEntryBytes() || size > limit.getMaxTotalBytes() - totalBytes) {
-				throw new IOException("TAR index limit exceeded at " + path);
-			}
-
-			long dataOffset = position;
-			long padding = (TarGlobals.LENGTH - size % TarGlobals.LENGTH) % TarGlobals.LENGTH;
-			if (padding > Long.MAX_VALUE - size) {
-				throw new IOException("TAR logical offset overflow");
-			}
-			long discardLength = size + padding;
-			if (discardLength > Long.MAX_VALUE - position) {
-				throw new IOException("TAR logical offset overflow");
-			}
-			position += discardLength;
-			if (channel == null) {
-				discardFully(inputStream, discardLength, discardBuffer);
-			} else {
-				if (position > channel.size()) {
-					throw new EOFException("Truncated TAR entry data or padding");
-				}
-				channel.position(position);
-			}
-			totalBytes += size;
-
-			try {
-				ArchiveEntry entry =
-						ArchiveEntry.newBuilder()
-								.entryPath(path).entryType(type)
-								.uncompressedSize(size)
-								.lastModified(lastModified)
-								.lastAccess(lastAccess)
-								.createTimestamp(creationTime)
-								.unixMode(ArchiveEntry.entryTypeCode(type) | (int) (block.getMode() & 0x0FFF))
-								.linkTarget(linkTarget)
-								.build();
-				this.entries.put(path, entry);
-				this.dataOffsets.put(path, dataOffset);
-			} catch (BuilderException e) {
-				throw new IOException("Invalid TAR entry: " + path, e);
-			}
+		FileChannel channel = inputStream instanceof FileInputStream ? ((FileInputStream) inputStream).getChannel() : null;
+		TarArchiveInputStream reader = new TarArchiveInputStream(inputStream, this.options, channel);
+		ArchiveEntry entry;
+		while ((entry = reader.getNextEntry()) != null) {
+			String path = entry.getEntryPath();
+			this.memberPaths.add(path);
+			this.entries.put(path, entry);
+			this.dataOffsets.put(path, reader.dataOffset());
 		}
 	}
 
@@ -1085,6 +990,182 @@ public final class TarAdaptor extends ArchiveAdaptor {
 				|| key.equals("GNU.volume.offset") || key.equals("GNU.volume.size");
 	}
 
+	@Override
+	public synchronized void renameEntry(final String source, final String target) throws IOException {
+		this.checkWriteMode();
+		if (this.openMode != OpenMode.EDIT || this.tarOptions.isSplitArchive()) {
+			throw new IOException("TAR rename requires a single-archive EDIT session");
+		}
+		if (this.writers.values().stream().anyMatch(writer -> !writer.isAborted())) {
+			throw new IOException("Cannot mix TAR renames and staged writers");
+		}
+		validateRenamePath(source);
+		validateRenamePath(target);
+		boolean tree = source.endsWith("/");
+		if (tree != target.endsWith("/") || (!source.equals(target) && tree
+				&& (source.startsWith(target) || target.startsWith(source)))) {
+			throw new IOException("Incompatible TAR rename paths");
+		}
+		this.ensureIndex();
+		if (this.entries.size() != this.memberPaths.size()) {
+			throw new IOException("Ambiguous duplicate TAR member names");
+		}
+		Map<String, String> plan = new LinkedHashMap<>();
+		for (Map.Entry<String, String> prior : this.renames.entrySet()) {
+			for (String reserved : List.of(prior.getKey(), prior.getValue())) {
+				if (overlaps(reserved, source) || overlaps(reserved, target)) {
+					throw new IOException("Path overlaps a staged TAR rename: " + reserved);
+				}
+			}
+		}
+		String sourceRoot = tree ? source.substring(0, source.length() - 1) : source;
+		String targetRoot = tree ? target.substring(0, target.length() - 1) : target;
+		for (String name : this.memberPaths) {
+			ArchiveEntry entry = this.entries.get(name);
+			boolean directory = entry.getEntryType() == EntryType.DIRECTORY;
+			boolean selected = tree ? name.startsWith(source) || (directory && name.equals(sourceRoot))
+					: name.equals(source) && entry.getEntryType() == EntryType.FILE;
+			String current = tarPathKey(this.renames.getOrDefault(name, name));
+			if (selected) {
+				if (this.renames.containsKey(name)) {
+					throw new IOException("Already renamed: " + name);
+				}
+				String next = tree ? targetRoot + name.substring(sourceRoot.length()) : target;
+				validateRenamePath(next);
+				if (next.length() > this.options.getArchiveLimit().getMaxNameCharacters()) {
+					throw new IOException("TAR destination exceeds the name limit: " + next);
+				}
+				plan.put(name, next);
+			} else if (current.equals(targetRoot) || current.startsWith(targetRoot + "/")
+					|| (!directory && target.startsWith(current + "/"))) {
+				throw new IOException("Occupied TAR destination: " + target);
+			}
+		}
+		if (plan.isEmpty()) {
+			throw new IOException("Missing TAR rename source: " + source);
+		}
+		if (source.equals(target)) {
+			return;
+		}
+		for (ArchiveEntry entry : this.entries.values()) {
+			if (entry.getEntryType() == EntryType.HARD_LINK && plan.containsKey(tarPathKey(entry.getLinkTarget()))) {
+				throw new IOException("TAR member has a hard-link reference: " + entry.getLinkTarget());
+			}
+		}
+		this.renames.putAll(plan);
+	}
+
+	/**
+	 * <h3 class="en-US">Compute a path comparison key for TAR rename operations</h3>
+	 *
+	 * <h3 class="zh-CN">计算 TAR 重命名操作使用的路径比较键</h3>
+	 *
+	 * @param path <span class="en-US">Path</span>
+	 *             <span class="zh-CN">路径</span>
+	 * @return <span class="en-US">Path key used for comparisons</span>
+	 *         <span class="zh-CN">用于路径比较的键</span>
+	 */
+	@Nonnull
+	private static String tarPathKey(@Nonnull final String path) {
+		Deque<String> parts = new ArrayDeque<>();
+		for (String part : path.split("/")) {
+			if (part.isEmpty() || part.equals(".")) {
+				continue;
+			}
+			if (part.equals("..") && !parts.isEmpty() && !parts.peekLast().equals("..")) {
+				parts.removeLast();
+			} else {
+				parts.addLast(part);
+			}
+		}
+		return String.join("/", parts);
+	}
+
+	/**
+	 * <h3 class="en-US">Test whether two TAR paths overlap</h3>
+	 *
+	 * <p class="en-US">A match includes identical roots and either root being an ancestor of the other.</p>
+	 *
+	 * <h3 class="zh-CN">判断两个 TAR 路径是否重叠</h3>
+	 *
+	 * <p class="zh-CN">路径相同，或其中一个路径是另一个路径的祖先时，均视为重叠。</p>
+	 *
+	 * @param first <span class="en-US">First subtree path</span>
+	 *              <span class="zh-CN">第一个子树路径</span>
+	 * @param second <span class="en-US">Second subtree path</span>
+	 *               <span class="zh-CN">第二个子树路径</span>
+	 * @return <span class="en-US">Whether the paths overlap</span>
+	 *         <span class="zh-CN">路径是否重叠</span>
+	 */
+	private static boolean overlaps(final String first, final String second) {
+		String a = first.endsWith("/") ? first : first + "/";
+		String b = second.endsWith("/") ? second : second + "/";
+		return a.startsWith(b) || b.startsWith(a);
+	}
+
+	/**
+	 * <h3 class="en-US">Validate a TAR rename path</h3>
+	 *
+	 * <h3 class="zh-CN">校验 TAR 重命名路径</h3>
+	 *
+	 * @param path <span class="en-US">Path</span>
+	 *             <span class="zh-CN">路径</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
+	private static void validateRenamePath(final String path) throws IOException {
+		if (path == null || path.isBlank() || path.startsWith("/") || path.contains("//")
+				|| path.indexOf('\\') >= 0 || path.indexOf(0) >= 0 || path.matches("^[A-Za-z]:.*")) {
+			throw new IOException("Invalid TAR rename path: " + path);
+		}
+		for (String part : path.split("/")) {
+			if (part.equals(".") || part.equals("..")) {
+				throw new IOException("Invalid TAR rename path: " + path);
+			}
+		}
+	}
+
+	/**
+	 * <h3 class="en-US">Write the original members under their staged names</h3>
+	 *
+	 * <h3 class="zh-CN">按暂存的新名称写出原有成员</h3>
+	 *
+	 * @param output <span class="en-US">Destination for output data</span>
+	 *               <span class="zh-CN">数据输出目标</span>
+	 * @param listener <span class="en-US">Commit progress and cancellation listener</span>
+	 *                 <span class="zh-CN">提交进度和取消监听器</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
+	private void writeRenamedEntries(final TarArchiveOutputStream output, final CommitListener listener)
+			throws IOException {
+		try (TarSplitInputStream input = new TarSplitInputStream(this.dataFile,
+				this.descriptor.getCompression().getFraming(), this.tarOptions, this.options.getCharset(), this.volumePaths)) {
+			byte[] buffer = new byte[65536];
+			long position = 0;
+			for (String name : this.memberPaths) {
+				long bodyOffset = this.dataOffsets.get(name);
+				long size = this.entries.get(name).getUncompressedSize();
+				String renamed = this.renames.get(name);
+				output.copyMemberHeaders(input, bodyOffset - position, renamed);
+				output.copyPayload(input, size, renamed == null ? name : renamed, listener, buffer);
+				int padding = (int) ((512 - size % 512) % 512);
+				new DataInputStream(input).readFully(buffer, 0, padding);
+				output.write(buffer, 0, padding);
+				position = bodyOffset + size + padding;
+			}
+			// Preserve TAR end records and trailing padding. Reject concatenated archives.
+			int count;
+			while ((count = input.read(buffer)) != -1) {
+				for (int i = 0; i < count; i++) {
+					if (buffer[i] != 0) {
+						throw new IOException("Unexpected data after the last TAR member");
+					}
+				}
+			}
+		}
+	}
+
 	/**
 	 * <h3 class="en-US">Check write mode</h3>
 	 * <h3 class="zh-CN">检查可写模式</h3>
@@ -1093,6 +1174,7 @@ public final class TarAdaptor extends ArchiveAdaptor {
 	 *                     <span class="zh-CN">当前归档不可写时</span>
 	 */
 	private void checkWriteMode() throws IOException {
+		this.ensureOutsideCommit();
 		if (this.closed) {
 			throw new ArchiveException(0x0000001A0046L);
 		}
@@ -1149,6 +1231,9 @@ public final class TarAdaptor extends ArchiveAdaptor {
 	 */
 	@Nonnull
 	private TarEntryResourceWriter registerWriter(final String writerName) throws IOException {
+		if (!this.renames.isEmpty()) {
+			throw new IOException("Cannot mix TAR renames and staged writers");
+		}
 		Path parent = Path.of(this.getFilePath()).toAbsolutePath().getParent();
 		TarEntryResourceWriter writer = this.writers.get(writerName);
 		if (writer == null || writer.isAborted()) {
@@ -1165,49 +1250,7 @@ public final class TarAdaptor extends ArchiveAdaptor {
 		return writer;
 	}
 
-	/**
-	 * <h3 class="en-US">Parse PAX timestamp</h3>
-	 * <h3 class="zh-CN">解析 PAX 时间戳</h3>
-	 *
-	 * @param key      <span class="en-US">PAX field name</span>
-	 *                 <span class="zh-CN">PAX 字段名</span>
-	 * @param fallback <span class="en-US">Fallback value</span>
-	 *                 <span class="zh-CN">失败回退值</span>
-	 * @return <span class="en-US">Last modified timestamp</span>
-	 * <span class="zh-CN">最后修改时间戳</span>
-	 * @throws IOException <span class="en-US">Data invalid</span>
-	 *                     <span class="zh-CN">数据错误</span>
-	 */
-	private Instant paxTime(final String key, final Long fallback) throws IOException {
-		String text = this.localMapping.getOrDefault(key, this.globalMapping.get(key));
-		try {
-			if (StringUtils.isEmpty(text)) {
-				return fallback == null ? null : Instant.ofEpochSecond(fallback);
-			}
-			if (!StringUtils.matches(text, "[+-]?[0-9]+(?:\\.[0-9]+)?")) {
-				throw new IOException("Invalid PAX " + key);
-			}
-			int point = text.indexOf('.');
-			long seconds = Long.parseLong(point < 0 ? text : text.substring(0, point));
-			int nanos = 0;
-			if (point >= 0) {
-				for (int digit = 1; digit <= 9; digit++) {
-					nanos = nanos * 10 + (point + digit < text.length() ? text.charAt(point + digit) - '0' : 0);
-				}
-				if (text.charAt(0) == '-') {
-					for (int i = point + 10; i < text.length(); i++) {
-						if (text.charAt(i) != '0') {
-							nanos++;
-							break;
-						}
-					}
-				}
-			}
-			return Instant.ofEpochSecond(seconds, text.charAt(0) == '-' ? -nanos : nanos);
-		} catch (DateTimeException | ArithmeticException | NumberFormatException exception) {
-			throw new IOException("TAR modification time out of range", exception);
-		}
-	}
+
 
 	/**
 	 * <h3 class="en-US">Convert entry name to extraction target path</h3>

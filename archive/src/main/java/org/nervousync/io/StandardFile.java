@@ -24,8 +24,9 @@ import java.io.IOException;
 import java.io.RandomAccessFile;
 
 import jakarta.annotation.Nonnull;
+import jcifs.smb.SmbRandomAccessFile;
 import org.nervousync.commons.Globals;
-import org.nervousync.utils.commons.FileUtils;
+import org.nervousync.utils.net.EnhanceFileUtils;
 
 /**
  * <h2 class="en-US">Custom RandomAccessFile</h2>
@@ -131,22 +132,22 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	public StandardFile(final String filePath, final boolean writable, final String domain,
 	                    final String userName, final String passWord) throws FileNotFoundException {
 		this.filePath = filePath;
-//		if (this.filePath.startsWith(EnhanceFileUtils.SAMBA_PROTOCOL)) {
-//			this.domain = domain;
-//			this.userName = userName;
-//			this.passWord = passWord;
-//		} else {
+		if (this.filePath.startsWith(EnhanceFileUtils.SAMBA_PROTOCOL)) {
+			this.domain = domain;
+			this.userName = userName;
+			this.passWord = passWord;
+		} else {
 			this.domain = Globals.DEFAULT_VALUE_STRING;
 			this.userName = Globals.DEFAULT_VALUE_STRING;
 			this.passWord = Globals.DEFAULT_VALUE_STRING;
-//		}
+		}
 		String mode = writable ? "rw" : "r";
-//		if (this.filePath.startsWith(EnhanceFileUtils.SAMBA_PROTOCOL)) {
-//			this.originObject = EnhanceFileUtils.getFile(this.filePath,
-//					EnhanceFileUtils.smbAuthenticator(this.domain, this.userName, this.passWord));
-//		} else {
+		if (this.filePath.startsWith(EnhanceFileUtils.SAMBA_PROTOCOL)) {
+			this.originObject = EnhanceFileUtils.getFile(this.filePath,
+					EnhanceFileUtils.smbAuthenticator(this.domain, this.userName, this.passWord));
+		} else {
 			this.originObject = new RandomAccessFile(this.filePath, mode);
-//		}
+		}
 	}
 
 	/**
@@ -159,9 +160,8 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 *                     <span class="zh-CN">读取当前文件的数据长度时出现I/O错误</span>
 	 */
 	public long length() throws IOException {
-		return FileUtils.fileSize(this.filePath);
-//		return EnhanceFileUtils.fileSize(this.filePath,
-//				EnhanceFileUtils.generateContext(EnhanceFileUtils.smbAuthenticator(this.domain, this.userName, this.passWord)));
+		return EnhanceFileUtils.fileSize(this.filePath,
+				EnhanceFileUtils.generateContext(EnhanceFileUtils.smbAuthenticator(this.domain, this.userName, this.passWord)));
 	}
 
 	/**
@@ -185,11 +185,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 *                     <span class="zh-CN">读取当前文件的读取指针时出现I/O错误</span>
 	 */
 	public long getFilePointer() throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			return ((SmbRandomAccessFile) this.originObject).getFilePointer();
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			return ((SmbRandomAccessFile) this.originObject).getFilePointer();
+		} else {
 			return ((RandomAccessFile) this.originObject).getFilePointer();
-//		}
+		}
 	}
 
 	/**
@@ -211,11 +211,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 * @throws IOException Seek position failed
 	 */
 	public void seek(final long pos) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			((SmbRandomAccessFile) this.originObject).seek(pos);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			((SmbRandomAccessFile) this.originObject).seek(pos);
+		} else {
 			((RandomAccessFile) this.originObject).seek(pos);
-//		}
+		}
 	}
 
 	/*
@@ -224,11 +224,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public void close() throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			((SmbRandomAccessFile) this.originObject).close();
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			((SmbRandomAccessFile) this.originObject).close();
+		} else {
 			((RandomAccessFile) this.originObject).close();
-//		}
+		}
 	}
 
 	/*
@@ -237,11 +237,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public void write(final int b) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			((SmbRandomAccessFile) this.originObject).write(b);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			((SmbRandomAccessFile) this.originObject).write(b);
+		} else {
 			((RandomAccessFile) this.originObject).write(b);
-//		}
+		}
 	}
 
 	/*
@@ -250,11 +250,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public void write(@Nonnull final byte[] b) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			((SmbRandomAccessFile) this.originObject).write(b);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			((SmbRandomAccessFile) this.originObject).write(b);
+		} else {
 			((RandomAccessFile) this.originObject).write(b);
-//		}
+		}
 	}
 
 	/*
@@ -263,11 +263,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public void write(@Nonnull final byte[] b, final int off, final int len) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			((SmbRandomAccessFile) this.originObject).write(b, off, len);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			((SmbRandomAccessFile) this.originObject).write(b, off, len);
+		} else {
 			((RandomAccessFile) this.originObject).write(b, off, len);
-//		}
+		}
 	}
 
 	/*
@@ -276,11 +276,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public void writeBoolean(final boolean v) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			((SmbRandomAccessFile) this.originObject).writeBoolean(v);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			((SmbRandomAccessFile) this.originObject).writeBoolean(v);
+		} else {
 			((RandomAccessFile) this.originObject).writeBoolean(v);
-//		}
+		}
 	}
 
 	/*
@@ -289,11 +289,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public void writeByte(final int v) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			((SmbRandomAccessFile) this.originObject).writeByte(v);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			((SmbRandomAccessFile) this.originObject).writeByte(v);
+		} else {
 			((RandomAccessFile) this.originObject).writeByte(v);
-//		}
+		}
 	}
 
 	/*
@@ -302,11 +302,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public void writeShort(final int v) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			((SmbRandomAccessFile) this.originObject).writeShort(v);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			((SmbRandomAccessFile) this.originObject).writeShort(v);
+		} else {
 			((RandomAccessFile) this.originObject).writeShort(v);
-//		}
+		}
 	}
 
 	/*
@@ -315,11 +315,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public void writeChar(final int v) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			((SmbRandomAccessFile) this.originObject).writeChar(v);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			((SmbRandomAccessFile) this.originObject).writeChar(v);
+		} else {
 			((RandomAccessFile) this.originObject).writeChar(v);
-//		}
+		}
 	}
 
 	/*
@@ -328,11 +328,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public void writeInt(final int v) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			((SmbRandomAccessFile) this.originObject).writeInt(v);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			((SmbRandomAccessFile) this.originObject).writeInt(v);
+		} else {
 			((RandomAccessFile) this.originObject).writeInt(v);
-//		}
+		}
 	}
 
 	/*
@@ -341,11 +341,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public void writeLong(final long v) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			((SmbRandomAccessFile) this.originObject).writeLong(v);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			((SmbRandomAccessFile) this.originObject).writeLong(v);
+		} else {
 			((RandomAccessFile) this.originObject).writeLong(v);
-//		}
+		}
 	}
 
 	/*
@@ -354,11 +354,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public void writeFloat(final float v) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			((SmbRandomAccessFile) this.originObject).writeFloat(v);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			((SmbRandomAccessFile) this.originObject).writeFloat(v);
+		} else {
 			((RandomAccessFile) this.originObject).writeFloat(v);
-//		}
+		}
 	}
 
 	/*
@@ -367,11 +367,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public void writeDouble(final double v) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			((SmbRandomAccessFile) this.originObject).writeDouble(v);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			((SmbRandomAccessFile) this.originObject).writeDouble(v);
+		} else {
 			((RandomAccessFile) this.originObject).writeDouble(v);
-//		}
+		}
 	}
 
 	/*
@@ -380,11 +380,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public void writeBytes(@Nonnull final String s) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			((SmbRandomAccessFile) this.originObject).writeBytes(s);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			((SmbRandomAccessFile) this.originObject).writeBytes(s);
+		} else {
 			((RandomAccessFile) this.originObject).writeBytes(s);
-//		}
+		}
 	}
 
 	/*
@@ -393,11 +393,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public void writeChars(@Nonnull final String s) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			((SmbRandomAccessFile) this.originObject).writeChars(s);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			((SmbRandomAccessFile) this.originObject).writeChars(s);
+		} else {
 			((RandomAccessFile) this.originObject).writeChars(s);
-//		}
+		}
 	}
 
 	/*
@@ -406,11 +406,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public void writeUTF(@Nonnull final String s) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			((SmbRandomAccessFile) this.originObject).writeUTF(s);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			((SmbRandomAccessFile) this.originObject).writeUTF(s);
+		} else {
 			((RandomAccessFile) this.originObject).writeUTF(s);
-//		}
+		}
 	}
 
 	/**
@@ -421,11 +421,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 * @throws IOException If the first byte cannot be read for any reason other than the ends of the current file, or if the random access file has been closed, or if some other I/O error occurs.
 	 */
 	public int read(final byte[] b) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			return ((SmbRandomAccessFile) this.originObject).read(b, Globals.INITIALIZE_INT_VALUE, b.length);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			return ((SmbRandomAccessFile) this.originObject).read(b, Globals.INITIALIZE_INT_VALUE, b.length);
+		} else {
 			return ((RandomAccessFile) this.originObject).read(b, Globals.INITIALIZE_INT_VALUE, b.length);
-//		}
+		}
 	}
 
 	/**
@@ -438,11 +438,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 * @throws IOException If the first byte cannot be read for any reason other than the ends of the current file, or if the random access file has been closed, or if some other I/O error occurs.
 	 */
 	public int read(final byte[] b, final int off, final int len) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			return ((SmbRandomAccessFile) this.originObject).read(b, off, len);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			return ((SmbRandomAccessFile) this.originObject).read(b, off, len);
+		} else {
 			return ((RandomAccessFile) this.originObject).read(b, off, len);
-//		}
+		}
 	}
 
 	/*
@@ -451,11 +451,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public void readFully(@Nonnull final byte[] b) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			((SmbRandomAccessFile) this.originObject).readFully(b);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			((SmbRandomAccessFile) this.originObject).readFully(b);
+		} else {
 			((RandomAccessFile) this.originObject).readFully(b);
-//		}
+		}
 	}
 
 	/*
@@ -464,11 +464,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public void readFully(@Nonnull final byte[] b, final int off, final int len) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			((SmbRandomAccessFile) this.originObject).readFully(b, off, len);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			((SmbRandomAccessFile) this.originObject).readFully(b, off, len);
+		} else {
 			((RandomAccessFile) this.originObject).readFully(b, off, len);
-//		}
+		}
 	}
 
 	/*
@@ -477,11 +477,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public int skipBytes(final int n) throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			return ((SmbRandomAccessFile) this.originObject).skipBytes(n);
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			return ((SmbRandomAccessFile) this.originObject).skipBytes(n);
+		} else {
 			return ((RandomAccessFile) this.originObject).skipBytes(n);
-//		}
+		}
 	}
 
 	/*
@@ -490,11 +490,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public boolean readBoolean() throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			return ((SmbRandomAccessFile) this.originObject).readBoolean();
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			return ((SmbRandomAccessFile) this.originObject).readBoolean();
+		} else {
 			return ((RandomAccessFile) this.originObject).readBoolean();
-//		}
+		}
 	}
 
 	/*
@@ -503,11 +503,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public byte readByte() throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			return ((SmbRandomAccessFile) this.originObject).readByte();
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			return ((SmbRandomAccessFile) this.originObject).readByte();
+		} else {
 			return ((RandomAccessFile) this.originObject).readByte();
-//		}
+		}
 	}
 
 	/*
@@ -516,11 +516,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public int readUnsignedByte() throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			return ((SmbRandomAccessFile) this.originObject).readUnsignedByte();
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			return ((SmbRandomAccessFile) this.originObject).readUnsignedByte();
+		} else {
 			return ((RandomAccessFile) this.originObject).readUnsignedByte();
-//		}
+		}
 	}
 
 	/*
@@ -529,11 +529,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public short readShort() throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			return ((SmbRandomAccessFile) this.originObject).readShort();
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			return ((SmbRandomAccessFile) this.originObject).readShort();
+		} else {
 			return ((RandomAccessFile) this.originObject).readShort();
-//		}
+		}
 	}
 
 	/*
@@ -542,11 +542,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public int readUnsignedShort() throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			return ((SmbRandomAccessFile) this.originObject).readUnsignedShort();
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			return ((SmbRandomAccessFile) this.originObject).readUnsignedShort();
+		} else {
 			return ((RandomAccessFile) this.originObject).readUnsignedShort();
-//		}
+		}
 	}
 
 	/*
@@ -555,11 +555,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public char readChar() throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			return ((SmbRandomAccessFile) this.originObject).readChar();
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			return ((SmbRandomAccessFile) this.originObject).readChar();
+		} else {
 			return ((RandomAccessFile) this.originObject).readChar();
-//		}
+		}
 	}
 
 	/*
@@ -568,11 +568,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public int readInt() throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			return ((SmbRandomAccessFile) this.originObject).readInt();
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			return ((SmbRandomAccessFile) this.originObject).readInt();
+		} else {
 			return ((RandomAccessFile) this.originObject).readInt();
-//		}
+		}
 	}
 
 	/*
@@ -581,11 +581,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public long readLong() throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			return ((SmbRandomAccessFile) this.originObject).readLong();
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			return ((SmbRandomAccessFile) this.originObject).readLong();
+		} else {
 			return ((RandomAccessFile) this.originObject).readLong();
-//		}
+		}
 	}
 
 	/*
@@ -594,11 +594,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public float readFloat() throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			return ((SmbRandomAccessFile) this.originObject).readFloat();
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			return ((SmbRandomAccessFile) this.originObject).readFloat();
+		} else {
 			return ((RandomAccessFile) this.originObject).readFloat();
-//		}
+		}
 	}
 
 	/*
@@ -607,11 +607,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public double readDouble() throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			return ((SmbRandomAccessFile) this.originObject).readDouble();
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			return ((SmbRandomAccessFile) this.originObject).readDouble();
+		} else {
 			return ((RandomAccessFile) this.originObject).readDouble();
-//		}
+		}
 	}
 
 	/*
@@ -620,11 +620,11 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	 */
 	@Override
 	public String readLine() throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			return ((SmbRandomAccessFile) this.originObject).readLine();
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			return ((SmbRandomAccessFile) this.originObject).readLine();
+		} else {
 			return ((RandomAccessFile) this.originObject).readLine();
-//		}
+		}
 	}
 
 	/*
@@ -634,10 +634,10 @@ public class StandardFile implements DataInput, DataOutput, Closeable {
 	@Override
 	@Nonnull
 	public String readUTF() throws IOException {
-//		if (this.originObject instanceof SmbRandomAccessFile) {
-//			return ((SmbRandomAccessFile) this.originObject).readUTF();
-//		} else {
+		if (this.originObject instanceof SmbRandomAccessFile) {
+			return ((SmbRandomAccessFile) this.originObject).readUTF();
+		} else {
 			return ((RandomAccessFile) this.originObject).readUTF();
-//		}
+		}
 	}
 }

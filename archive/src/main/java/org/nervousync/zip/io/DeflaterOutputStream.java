@@ -36,9 +36,27 @@ import java.util.zip.Deflater;
  */
 public class DeflaterOutputStream extends CipherOutputStream {
 
+	/**
+	 * <span class="en-US">Deflater</span>
+	 * <span class="zh-CN">DEFLATE 压缩器</span>
+	 */
 	private final Deflater deflater;
+	/**
+	 * <span class="en-US">Buffer</span>
+	 * <span class="zh-CN">数据缓冲区</span>
+	 */
 	private final byte[] buffer = new byte[ZipGlobals.IO_BUFFER_SIZE];
 
+	/**
+	 * <h3 class="en-US">Initialize ZIP output with a DEFLATE compressor</h3>
+	 *
+	 * <h3 class="zh-CN">使用 DEFLATE 压缩器初始化 ZIP 输出流</h3>
+	 *
+	 * @param outputStream <span class="en-US">Output stream</span>
+	 *                     <span class="zh-CN">输出数据流</span>
+	 * @param zipFile <span class="en-US">ZIP file</span>
+	 *                <span class="zh-CN">正在处理的 ZIP 归档</span>
+	 */
 	DeflaterOutputStream(final OutputStream outputStream, final ZipFile zipFile) {
 		super(outputStream, zipFile);
 		this.deflater = new Deflater(Deflater.DEFAULT_COMPRESSION, Boolean.TRUE);
@@ -88,6 +106,14 @@ public class DeflaterOutputStream extends CipherOutputStream {
 		super.closeEntry();
 	}
 
+	/**
+	 * <h3 class="en-US">Write compressed bytes produced by the deflater</h3>
+	 *
+	 * <h3 class="zh-CN">写出压缩器生成的字节</h3>
+	 *
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
 	private void deflate() throws IOException {
 		int length = this.deflater.deflate(this.buffer, 0, this.buffer.length);
 		if (length > 0) {

@@ -30,6 +30,10 @@ import org.nervousync.zip.models.header.LocalFileHeader;
  */
 public final class AESDecryptor extends AESCrypto implements Cryptor {
 
+	/**
+	 * <span class="en-US">Authentication code stored in the archive</span>
+	 * <span class="zh-CN">归档中存储的消息认证码</span>
+	 */
 	private byte[] storedMac = null;
 
 	/**

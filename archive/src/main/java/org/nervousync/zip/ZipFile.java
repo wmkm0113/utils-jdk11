@@ -80,7 +80,15 @@ import java.util.*;
 //@Deprecated(since = "1.4.0", forRemoval = true)
 public final class ZipFile implements Cloneable {
 
+	/**
+	 * <span class="en-US">Two zero bytes for an empty ZIP field</span>
+	 * <span class="zh-CN">双字节缓冲区初始值</span>
+	 */
 	private final byte[] EMPTY_SHORT_BUFFER = {0, 0};
+	/**
+	 * <span class="en-US">Four zero bytes for an empty ZIP field</span>
+	 * <span class="zh-CN">四字节缓冲区初始值</span>
+	 */
 	private final byte[] EMPTY_INT_BUFFER = {0, 0, 0, 0};
 
 	/**
@@ -1040,6 +1048,18 @@ public final class ZipFile implements Cloneable {
 		this.writeZipHeaderBytes(outputStream, headerBytes.toByteArray());
 	}
 
+	/**
+	 * <h3 class="en-US">Test whether the directory requires a ZIP64 end record</h3>
+	 *
+	 * <h3 class="zh-CN">判断中央目录是否需要 ZIP64 结束记录</h3>
+	 *
+	 * @param directorySize <span class="en-US">Directory size</span>
+	 *                      <span class="zh-CN">中央目录字节数</span>
+	 * @param directoryOffset <span class="en-US">Directory offset</span>
+	 *                        <span class="zh-CN">中央目录起始偏移量</span>
+	 * @return <span class="en-US">Whether a ZIP64 end record is needed</span>
+	 *         <span class="zh-CN">是否需要 ZIP64 结束记录</span>
+	 */
 	private boolean requiresZip64EndRecord(final long directorySize, final long directoryOffset) {
 		long entryCount = (this.centralDirectory == null || this.centralDirectory.getFileHeaders() == null)
 				? 0L
@@ -1184,6 +1204,16 @@ public final class ZipFile implements Cloneable {
 		this.splitLength = splitLength;
 	}
 
+	/**
+	 * <h3 class="en-US">Check that the new archive path is nonempty and unused</h3>
+	 *
+	 * <h3 class="zh-CN">检查新归档路径是否非空且尚未被占用</h3>
+	 *
+	 * @param filePath <span class="en-US">File path</span>
+	 *                 <span class="zh-CN">文件路径</span>
+	 * @throws ZipException <span class="en-US">If the path is empty or already exists</span>
+	 *                      <span class="zh-CN">路径为空或目标已存在时抛出</span>
+	 */
 	private static void checkFilePath(final String filePath) throws ZipException {
 		if (StringUtils.isEmpty(filePath)) {
 			throw new ZipException(0x0000001B001BL);
@@ -1193,6 +1223,16 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Check whether entries can be appended with the supplied options</h3>
+	 *
+	 * <h3 class="zh-CN">检查能否使用给定选项追加条目</h3>
+	 *
+	 * @param zipOptions <span class="en-US">ZIP options</span>
+	 *                   <span class="zh-CN">ZIP 配置</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void appendCheck(final ZipOptions zipOptions) throws ZipException {
 		if (zipOptions == null) {
 			throw new ZipException(0x0000001B0021L);
@@ -1226,6 +1266,20 @@ public final class ZipFile implements Cloneable {
 		return new ZipFile(filePath, fileNameCharset, splitArchive, splitLength);
 	}
 
+	/**
+	 * <h3 class="en-US">Add a directory using the supplied ZIP options</h3>
+	 *
+	 * <h3 class="zh-CN">按指定 ZIP 选项添加目录</h3>
+	 *
+	 * @param folderPath <span class="en-US">Folder path</span>
+	 *                   <span class="zh-CN">目录路径</span>
+	 * @param zipOptions <span class="en-US">ZIP options</span>
+	 *                   <span class="zh-CN">ZIP 配置</span>
+	 * @param checkSplitArchive <span class="en-US">Check split archive</span>
+	 *                          <span class="zh-CN">是否检查分卷状态</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void addFolder(final String folderPath, final ZipOptions zipOptions, final boolean checkSplitArchive)
 			throws ZipException {
 		if (folderPath == null) {
@@ -1243,6 +1297,18 @@ public final class ZipFile implements Cloneable {
 		this.addFolderToZip(folderPath, zipOptions);
 	}
 
+	/**
+	 * <h3 class="en-US">Get the file name for a non-directory entry</h3>
+	 *
+	 * <h3 class="zh-CN">获取非目录条目的文件名</h3>
+	 *
+	 * @param file <span class="en-US">File</span>
+	 *             <span class="zh-CN">待处理文件</span>
+	 * @return <span class="en-US">File name, or null for a directory</span>
+	 *         <span class="zh-CN">文件名；目录返回 null</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private static String getFileNameFromFilePath(final File file) throws ZipException {
 		if (file == null) {
 			throw new ZipException(0x0000001B001EL);
@@ -1255,16 +1321,48 @@ public final class ZipFile implements Cloneable {
 		return file.getName();
 	}
 
+	/**
+	 * <h3 class="en-US">Test whether the archive contains no entries</h3>
+	 *
+	 * <h3 class="zh-CN">判断归档是否没有条目</h3>
+	 *
+	 * @return <span class="en-US">Whether the archive has no entries</span>
+	 *         <span class="zh-CN">归档是否没有条目</span>
+	 */
 	private boolean isNoEntry() {
 		return this.centralDirectory.getFileHeaders().isEmpty();
 	}
 
+	/**
+	 * <h3 class="en-US">Test whether a ZIP entry denotes a directory</h3>
+	 *
+	 * <h3 class="zh-CN">判断 ZIP 条目是否表示目录</h3>
+	 *
+	 * @param entryPath <span class="en-US">Entry path</span>
+	 *                  <span class="zh-CN">归档内的条目路径</span>
+	 * @return <span class="en-US">Whether the entry is a directory</span>
+	 *         <span class="zh-CN">条目是否为目录</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private boolean isDirectory(final String entryPath) throws ZipException {
 		return Optional.ofNullable(this.retrieveGeneralFileHeader(entryPath))
 				.map(GeneralFileHeader::isDirectory)
 				.orElse(Boolean.FALSE);
 	}
 
+	/**
+	 * <h3 class="en-US">List entry paths under a folder</h3>
+	 *
+	 * <h3 class="zh-CN">列出目录下的条目路径</h3>
+	 *
+	 * @param folderPath <span class="en-US">Folder path</span>
+	 *                   <span class="zh-CN">目录路径</span>
+	 * @return <span class="en-US">Matching entry paths</span>
+	 *         <span class="zh-CN">匹配的条目路径列表</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private List<String> listFolderGeneralFileHeaders(final String folderPath) throws ZipException {
 		if (StringUtils.isEmpty(folderPath)) {
 			throw new ZipException(0x0000001B0025L);
@@ -1275,6 +1373,18 @@ public final class ZipFile implements Cloneable {
 		return this.centralDirectory.listFolderGeneralFileHeaders(folderPath);
 	}
 
+	/**
+	 * <h3 class="en-US">Find the central directory header for an entry</h3>
+	 *
+	 * <h3 class="zh-CN">查找条目的中央目录文件头</h3>
+	 *
+	 * @param entryPath <span class="en-US">Entry path</span>
+	 *                  <span class="zh-CN">归档内的条目路径</span>
+	 * @return <span class="en-US">Matching central directory file header</span>
+	 *         <span class="zh-CN">匹配的中央目录文件头</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private GeneralFileHeader retrieveGeneralFileHeader(final String entryPath) throws ZipException {
 		if (StringUtils.isEmpty(entryPath)) {
 			throw new ZipException(0x0000001B0025L);
@@ -1285,6 +1395,16 @@ public final class ZipFile implements Cloneable {
 		return this.centralDirectory.retrieveGeneralFileHeader(entryPath);
 	}
 
+	/**
+	 * <h3 class="en-US">Remove matching entries that already exist</h3>
+	 *
+	 * <h3 class="zh-CN">移除已存在的匹配条目</h3>
+	 *
+	 * @param entryList <span class="en-US">Entry list</span>
+	 *                  <span class="zh-CN">待处理条目列表</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void removeFilesIfExists(final List<String> entryList) throws ZipException {
 		if (this.centralDirectory != null
 				&& this.centralDirectory.getFileHeaders() != null
@@ -1298,6 +1418,18 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Open the destination output stream</h3>
+	 *
+	 * <h3 class="zh-CN">打开目标输出流</h3>
+	 *
+	 * @return <span class="en-US">Stream opened for writing</span>
+	 *         <span class="zh-CN">打开的输出流</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private ZipOutputStream openOutputStream() throws IOException, ZipException {
 		SplitOutputStream splitOutputStream = SplitOutputStream.newInstance(this.filePath, this.splitLength);
 		ZipOutputStream zipOutputStream = new ZipOutputStream(splitOutputStream, this);
@@ -1310,6 +1442,18 @@ public final class ZipFile implements Cloneable {
 		return zipOutputStream;
 	}
 
+	/**
+	 * <h3 class="en-US">Add stream contents as a ZIP entry</h3>
+	 *
+	 * <h3 class="zh-CN">将输入流内容添加为 ZIP 条目</h3>
+	 *
+	 * @param inputStream <span class="en-US">Input stream</span>
+	 *                    <span class="zh-CN">输入数据流</span>
+	 * @param zipOptions <span class="en-US">ZIP options</span>
+	 *                   <span class="zh-CN">ZIP 配置</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void addStreamToZip(final InputStream inputStream, final ZipOptions zipOptions) throws ZipException {
 		if (zipOptions == null) {
 			throw new ZipException(0x0000001B0021L);
@@ -1346,6 +1490,18 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Add the contents of a folder to the archive</h3>
+	 *
+	 * <h3 class="zh-CN">将目录内容添加到归档</h3>
+	 *
+	 * @param folderPath <span class="en-US">Folder path</span>
+	 *                   <span class="zh-CN">目录路径</span>
+	 * @param zipOptions <span class="en-US">ZIP options</span>
+	 *                   <span class="zh-CN">ZIP 配置</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void addFolderToZip(final String folderPath, final ZipOptions zipOptions) throws ZipException {
 		if (StringUtils.isEmpty(folderPath) || !FileUtils.isExists(folderPath)) {
 			throw new ZipException(0x0000001B0031L);
@@ -1393,6 +1549,11 @@ public final class ZipFile implements Cloneable {
 		this.addFiles(fileList, zipOptions);
 	}
 
+	/**
+	 * <h3 class="en-US">Determine whether the archive uses ZIP64</h3>
+	 *
+	 * <h3 class="zh-CN">确定归档是否使用 ZIP64</h3>
+	 */
 	private void checkZip64Format() {
 		if (this.zip64EndCentralDirectoryRecord == null) {
 			this.zip64EndCentralDirectoryRecord = new Zip64EndCentralDirectoryRecord();
@@ -1403,6 +1564,16 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Write the final ZIP records without prevalidation</h3>
+	 *
+	 * <h3 class="zh-CN">直接写出 ZIP 结束记录</h3>
+	 *
+	 * @param outputStream <span class="en-US">Output stream</span>
+	 *                     <span class="zh-CN">输出数据流</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void finalizeZipFileWithoutValidations(final OutputStream outputStream) throws ZipException {
 		if (outputStream == null) {
 			throw new ZipException(0x0000001B002EL);
@@ -1447,6 +1618,20 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Extract the entry to the destination path</h3>
+	 *
+	 * <h3 class="zh-CN">将条目解压至目标路径</h3>
+	 *
+	 * @param generalFileHeader <span class="en-US">General file header</span>
+	 *                          <span class="zh-CN">中央目录文件头</span>
+	 * @param destPath <span class="en-US">Dest path</span>
+	 *                 <span class="zh-CN">解压目标路径</span>
+	 * @param ignoreFileAttr <span class="en-US">Ignore file attr</span>
+	 *                       <span class="zh-CN">是否跳过文件属性恢复</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void extractFile(final GeneralFileHeader generalFileHeader, final String destPath,
 	                         final boolean ignoreFileAttr) throws ZipException {
 		if (generalFileHeader == null) {
@@ -1476,6 +1661,18 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Add the selected files to the archive</h3>
+	 *
+	 * <h3 class="zh-CN">将选定文件添加到归档</h3>
+	 *
+	 * @param fileList <span class="en-US">File list</span>
+	 *                 <span class="zh-CN">待添加文件列表</span>
+	 * @param zipOptions <span class="en-US">ZIP options</span>
+	 *                   <span class="zh-CN">ZIP 配置</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void addFilesToZip(final List<String> fileList, final ZipOptions zipOptions) throws ZipException {
 		if (CollectionUtils.isEmpty(fileList)) {
 			throw new ZipException(0x0000001B0031L);
@@ -1542,6 +1739,16 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Validate the ZIP write options</h3>
+	 *
+	 * <h3 class="zh-CN">校验 ZIP 写入选项</h3>
+	 *
+	 * @param zipOptions <span class="en-US">ZIP options</span>
+	 *                   <span class="zh-CN">ZIP 配置</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void checkOptions(final ZipOptions zipOptions) throws ZipException {
 		if (zipOptions == null) {
 			throw new ZipException(0x0000001B0021L);
@@ -1570,6 +1777,16 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Remove an existing entry before replacement</h3>
+	 *
+	 * <h3 class="zh-CN">在替换前移除已有条目</h3>
+	 *
+	 * @param generalFileHeader <span class="en-US">General file header</span>
+	 *                          <span class="zh-CN">中央目录文件头</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void removeExistsFile(final GeneralFileHeader generalFileHeader) throws ZipException {
 		if (generalFileHeader == null) {
 			throw new ZipException(0x0000001B000FL);
@@ -1669,6 +1886,18 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Find the index of a central directory header</h3>
+	 *
+	 * <h3 class="zh-CN">查找文件头在中央目录中的索引</h3>
+	 *
+	 * @param generalFileHeader <span class="en-US">General file header</span>
+	 *                          <span class="zh-CN">中央目录文件头</span>
+	 * @return <span class="en-US">Index of the matching header</span>
+	 *         <span class="zh-CN">匹配文件头的索引</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private int retrieveIndexOfGeneralFileHeader(final GeneralFileHeader generalFileHeader) throws ZipException {
 		if (generalFileHeader == null) {
 			throw new ZipException(0x0000001B000FL);
@@ -1679,6 +1908,20 @@ public final class ZipFile implements Cloneable {
 		return this.centralDirectory.retrieveIndexOfGeneralFileHeader(generalFileHeader);
 	}
 
+	/**
+	 * <h3 class="en-US">Open the volume containing the entry header</h3>
+	 *
+	 * <h3 class="zh-CN">打开包含条目文件头的分卷</h3>
+	 *
+	 * @param generalFileHeader <span class="en-US">General file header</span>
+	 *                          <span class="zh-CN">中央目录文件头</span>
+	 * @return <span class="en-US">File handle for the selected volume</span>
+	 *         <span class="zh-CN">指定分卷的文件句柄</span>
+	 * @throws FileNotFoundException <span class="en-US">If the required file cannot be opened</span>
+	 *                               <span class="zh-CN">无法打开所需文件时抛出</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private StandardFile createFileHandler(final GeneralFileHeader generalFileHeader)
 			throws FileNotFoundException, ZipException {
 		if (StringUtils.isEmpty(this.filePath)) {
@@ -1714,6 +1957,22 @@ public final class ZipFile implements Cloneable {
 		return new StandardFile(splitPath);
 	}
 
+	/**
+	 * <h3 class="en-US">Copy a byte range from the archive to the output</h3>
+	 *
+	 * <h3 class="zh-CN">从归档复制指定范围的字节到输出流</h3>
+	 *
+	 * @param input <span class="en-US">Source of the input data</span>
+	 *              <span class="zh-CN">输入数据源</span>
+	 * @param outputStream <span class="en-US">Output stream</span>
+	 *                     <span class="zh-CN">输出数据流</span>
+	 * @param start <span class="en-US">Start</span>
+	 *              <span class="zh-CN">起始位置</span>
+	 * @param end <span class="en-US">End</span>
+	 *            <span class="zh-CN">结束位置</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void copyFile(final StandardFile input, final OutputStream outputStream, final long start, final long end)
 			throws ZipException {
 		if (input == null) {
@@ -1766,6 +2025,20 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Write the extracted entry to its destination</h3>
+	 *
+	 * <h3 class="zh-CN">将解压后的条目写至目标位置</h3>
+	 *
+	 * @param generalFileHeader <span class="en-US">General file header</span>
+	 *                          <span class="zh-CN">中央目录文件头</span>
+	 * @param destPath <span class="en-US">Dest path</span>
+	 *                 <span class="zh-CN">解压目标路径</span>
+	 * @param ignoreFileAttr <span class="en-US">Ignore file attr</span>
+	 *                       <span class="zh-CN">是否跳过文件属性恢复</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void extractFileToPath(final GeneralFileHeader generalFileHeader, final String destPath,
 	                               final boolean ignoreFileAttr) throws ZipException {
 		if (generalFileHeader == null) {
@@ -1813,6 +2086,14 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Verify the stored authentication code</h3>
+	 *
+	 * <h3 class="zh-CN">校验归档中存储的认证码</h3>
+	 *
+	 * @throws ZipException <span class="en-US">If the stored and computed authentication codes differ</span>
+	 *                      <span class="zh-CN">存储的认证码与计算结果不一致时抛出</span>
+	 */
 	private void checkMac() throws ZipException {
 		if (this.decryptor instanceof AESDecryptor) {
 			byte[] tempMacBytes;
@@ -1836,6 +2117,18 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Query the available length of the entry stream</h3>
+	 *
+	 * <h3 class="zh-CN">查询条目输入流的可用长度</h3>
+	 *
+	 * @param generalFileHeader <span class="en-US">General file header</span>
+	 *                          <span class="zh-CN">中央目录文件头</span>
+	 * @return <span class="en-US">Length reported by the entry stream</span>
+	 *         <span class="zh-CN">条目输入流报告的可用长度</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private int readEntryLength(final GeneralFileHeader generalFileHeader) throws ZipException {
 		if (generalFileHeader == null) {
 			throw new ZipException(0x0000001B000FL);
@@ -1848,6 +2141,22 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Read a range of bytes from the specified entry</h3>
+	 *
+	 * <h3 class="zh-CN">读取指定条目的一段字节</h3>
+	 *
+	 * @param generalFileHeader <span class="en-US">General file header</span>
+	 *                          <span class="zh-CN">中央目录文件头</span>
+	 * @param position <span class="en-US">Position</span>
+	 *                 <span class="zh-CN">逻辑字节位置</span>
+	 * @param dataLength <span class="en-US">Data length</span>
+	 *                   <span class="zh-CN">请求的字节数</span>
+	 * @return <span class="en-US">Requested entry bytes</span>
+	 *         <span class="zh-CN">读取到的条目字节</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private byte[] readEntry(final GeneralFileHeader generalFileHeader, final long position, final int dataLength)
 			throws ZipException {
 		if (generalFileHeader == null) {
@@ -1904,6 +2213,18 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Open the entry decoding stream</h3>
+	 *
+	 * <h3 class="zh-CN">打开条目解码输入流</h3>
+	 *
+	 * @param generalFileHeader <span class="en-US">General file header</span>
+	 *                          <span class="zh-CN">中央目录文件头</span>
+	 * @return <span class="en-US">Stream for reading the entry</span>
+	 *         <span class="zh-CN">读取条目数据的输入流</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private ZipInputStream openInputStream(final GeneralFileHeader generalFileHeader) throws ZipException {
 		try (StandardFile input = this.createFileHandler(generalFileHeader)) {
 			LocalFileHeader localFileHeader = this.readLocalFileHeader(input, generalFileHeader);
@@ -2001,6 +2322,20 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Resolve the extraction root directory</h3>
+	 *
+	 * <h3 class="zh-CN">解析解压根目录</h3>
+	 *
+	 * @param folderPath <span class="en-US">Folder path</span>
+	 *                   <span class="zh-CN">目录路径</span>
+	 * @return <span class="en-US">Resolved extraction root</span>
+	 *         <span class="zh-CN">解析后的解压根目录</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private static Path extractRoot(final String folderPath) throws IOException, ZipException {
 		Path rootPath = Path.of(folderPath).toAbsolutePath().normalize();
 		Files.createDirectories(rootPath);
@@ -2010,6 +2345,24 @@ public final class ZipFile implements Cloneable {
 		return rootPath.toRealPath(LinkOption.NOFOLLOW_LINKS);
 	}
 
+	/**
+	 * <h3 class="en-US">Resolve an entry destination within the extraction root</h3>
+	 *
+	 * <h3 class="zh-CN">在解压根目录内解析条目目标路径</h3>
+	 *
+	 * @param rootPath <span class="en-US">Root path</span>
+	 *                 <span class="zh-CN">解压根目录</span>
+	 * @param entryName <span class="en-US">Entry name</span>
+	 *                  <span class="zh-CN">归档内的条目名称</span>
+	 * @param directory <span class="en-US">Directory</span>
+	 *                  <span class="zh-CN">目标是否为目录</span>
+	 * @return <span class="en-US">Resolved destination for the entry</span>
+	 *         <span class="zh-CN">解析后的条目目标路径</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private static Path extractTarget(final Path rootPath, final String entryName, final boolean directory)
 			throws IOException, ZipException {
 		String entryPath = StringUtils.replace(entryName, "\\", ZipGlobals.DEFAULT_ZIP_PAGE_SEPARATOR);
@@ -2046,6 +2399,20 @@ public final class ZipFile implements Cloneable {
 		return target;
 	}
 
+	/**
+	 * <h3 class="en-US">Open the destination output stream</h3>
+	 *
+	 * <h3 class="zh-CN">打开目标输出流</h3>
+	 *
+	 * @param folderPath <span class="en-US">Folder path</span>
+	 *                   <span class="zh-CN">目录路径</span>
+	 * @param fileName <span class="en-US">File name</span>
+	 *                 <span class="zh-CN">文件名称</span>
+	 * @return <span class="en-US">Stream opened for writing</span>
+	 *         <span class="zh-CN">打开的输出流</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private FileOutputStream openOutputStream(final String folderPath, final String fileName) throws ZipException {
 		if (StringUtils.isEmpty(folderPath) || StringUtils.isEmpty(fileName) || !FileUtils.makeDir(folderPath)) {
 			throw new ZipException(0x0000001B0043L);
@@ -2060,6 +2427,18 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Open the destination for the merged archive</h3>
+	 *
+	 * <h3 class="zh-CN">打开合并归档的目标输出流</h3>
+	 *
+	 * @param outputPath <span class="en-US">Output path</span>
+	 *                   <span class="zh-CN">合并输出路径</span>
+	 * @return <span class="en-US">Stream for writing the merged archive</span>
+	 *         <span class="zh-CN">用于写入合并归档的输出流</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private OutputStream openMergeOutputStream(final String outputPath) throws ZipException {
 		if (StringUtils.isEmpty(outputPath)) {
 			throw new ZipException(0x0000001B0038L);
@@ -2096,6 +2475,16 @@ public final class ZipFile implements Cloneable {
 		return new StandardFile(this.filePath);
 	}
 
+	/**
+	 * <h3 class="en-US">Resolve a ZIP volume name from its index</h3>
+	 *
+	 * <h3 class="zh-CN">按索引解析 ZIP 分卷名称</h3>
+	 *
+	 * @param index <span class="en-US">Index</span>
+	 *              <span class="zh-CN">记录索引或分卷编号</span>
+	 * @return <span class="en-US">Name of the selected volume</span>
+	 *         <span class="zh-CN">指定分卷的名称</span>
+	 */
 	private String currentSplitFileName(final int index) {
 		String currentSplitFile;
 		if (index == this.endCentralDirectoryRecord.getIndexOfThisDisk()) {
@@ -2121,6 +2510,18 @@ public final class ZipFile implements Cloneable {
 		return currentSplitFile;
 	}
 
+	/**
+	 * <h3 class="en-US">Update ZIP metadata after merging volumes</h3>
+	 *
+	 * <h3 class="zh-CN">合并分卷后更新 ZIP 元数据</h3>
+	 *
+	 * @param sizeList <span class="en-US">Size list</span>
+	 *                 <span class="zh-CN">各分卷长度列表</span>
+	 * @param removeSplitSig <span class="en-US">Whether to remove the split archive signature</span>
+	 *                       <span class="zh-CN">是否移除分卷签名</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void updateSplitZipEntity(final List<Long> sizeList, final boolean removeSplitSig) throws ZipException {
 		this.splitArchive = Boolean.FALSE;
 		this.updateSplitZipHeader(sizeList, removeSplitSig);
@@ -2132,6 +2533,18 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Update entry header offsets after merging volumes</h3>
+	 *
+	 * <h3 class="zh-CN">合并分卷后更新条目头部偏移量</h3>
+	 *
+	 * @param sizeList <span class="en-US">Size list</span>
+	 *                 <span class="zh-CN">各分卷长度列表</span>
+	 * @param removeSplitSig <span class="en-US">Whether to remove the split archive signature</span>
+	 *                       <span class="zh-CN">是否移除分卷签名</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void updateSplitZipHeader(final List<Long> sizeList, final boolean removeSplitSig) throws ZipException {
 		if (this.centralDirectory == null) {
 			throw new ZipException(0x0000001B0028L);
@@ -2165,6 +2578,14 @@ public final class ZipFile implements Cloneable {
 		this.centralDirectory.setFileHeaders(newFileHeaders);
 	}
 
+	/**
+	 * <h3 class="en-US">Update the end of central directory after a volume merge</h3>
+	 *
+	 * <h3 class="zh-CN">合并分卷后更新中央目录结束记录</h3>
+	 *
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void updateSplitEndCentralDirectory() throws ZipException {
 		if (this.centralDirectory == null) {
 			throw new ZipException(0x0000001B0028L);
@@ -2178,6 +2599,14 @@ public final class ZipFile implements Cloneable {
 				this.centralDirectory.getFileHeaders().size());
 	}
 
+	/**
+	 * <h3 class="en-US">Adjust the ZIP64 directory locator after a volume merge</h3>
+	 *
+	 * <h3 class="zh-CN">合并分卷后调整 ZIP64 中央目录定位记录</h3>
+	 *
+	 * @param sizeList <span class="en-US">Size list</span>
+	 *                 <span class="zh-CN">各分卷长度列表</span>
+	 */
 	private void updateSplitZip64EndCentralDirectoryLocator(final List<Long> sizeList) {
 		if (this.zip64EndCentralDirectoryLocator == null) {
 			return;
@@ -2194,6 +2623,14 @@ public final class ZipFile implements Cloneable {
 		this.zip64EndCentralDirectoryLocator.setTotalNumberOfDiscs(1);
 	}
 
+	/**
+	 * <h3 class="en-US">Adjust the ZIP64 directory end record after a volume merge</h3>
+	 *
+	 * <h3 class="zh-CN">合并分卷后调整 ZIP64 中央目录结束记录</h3>
+	 *
+	 * @param sizeList <span class="en-US">Size list</span>
+	 *                 <span class="zh-CN">各分卷长度列表</span>
+	 */
 	private void updateSplitZip64EndCentralDirectoryRecord(final List<Long> sizeList) {
 		if (this.zip64EndCentralDirectoryRecord == null) {
 			return;
@@ -2214,6 +2651,14 @@ public final class ZipFile implements Cloneable {
 						offsetStartCenDirWRTStartDiskNo);
 	}
 
+	/**
+	 * <h3 class="en-US">Read the archive directory headers</h3>
+	 *
+	 * <h3 class="zh-CN">读取归档目录头部</h3>
+	 *
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void readHeaders() throws ZipException {
 		try (StandardFile input = retrieveHeaderFile()) {
 			this.readEndOfCentralDirectoryRecord(input);
@@ -2235,6 +2680,16 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Open the file containing the directory headers</h3>
+	 *
+	 * <h3 class="zh-CN">打开包含目录头部的文件</h3>
+	 *
+	 * @return <span class="en-US">File opened for reading ZIP headers</span>
+	 *         <span class="zh-CN">已打开用于读取 ZIP 头部的文件</span>
+	 * @throws FileNotFoundException <span class="en-US">If the required file cannot be opened</span>
+	 *                               <span class="zh-CN">无法打开所需文件时抛出</span>
+	 */
 	private StandardFile retrieveHeaderFile() throws FileNotFoundException {
 		if (this.filePath.endsWith(".001")) {
 			String folderPath = this.filePath.substring(0, this.filePath.lastIndexOf(Globals.DEFAULT_PAGE_SEPARATOR));
@@ -2254,6 +2709,18 @@ public final class ZipFile implements Cloneable {
 		return new StandardFile(this.filePath);
 	}
 
+	/**
+	 * <h3 class="en-US">Resolve the entry header offset</h3>
+	 *
+	 * <h3 class="zh-CN">解析条目文件头偏移量</h3>
+	 *
+	 * @param generalFileHeader <span class="en-US">General file header</span>
+	 *                          <span class="zh-CN">中央目录文件头</span>
+	 * @return <span class="en-US">Local header offset in bytes</span>
+	 *         <span class="zh-CN">本地文件头的字节偏移量</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private long headerOffset(final GeneralFileHeader generalFileHeader) throws ZipException {
 		long localHeaderOffset = generalFileHeader.getOffsetLocalHeader();
 
@@ -2274,6 +2741,20 @@ public final class ZipFile implements Cloneable {
 		return localHeaderOffset;
 	}
 
+	/**
+	 * <h3 class="en-US">Read the local header associated with a directory entry</h3>
+	 *
+	 * <h3 class="zh-CN">读取中央目录条目对应的本地头部</h3>
+	 *
+	 * @param input <span class="en-US">Source of the input data</span>
+	 *              <span class="zh-CN">输入数据源</span>
+	 * @param generalFileHeader <span class="en-US">General file header</span>
+	 *                          <span class="zh-CN">中央目录文件头</span>
+	 * @return <span class="en-US">Decoded local header</span>
+	 *         <span class="zh-CN">解析后的本地文件头</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private LocalFileHeader readLocalFileHeader(final StandardFile input, final GeneralFileHeader generalFileHeader)
 			throws ZipException {
 		if (generalFileHeader == null || input == null) {
@@ -2431,6 +2912,16 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Prepare ZIP header data for output</h3>
+	 *
+	 * <h3 class="zh-CN">准备待输出的 ZIP 头部数据</h3>
+	 *
+	 * @param outputStream <span class="en-US">Output stream</span>
+	 *                     <span class="zh-CN">输出数据流</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void processHeaderData(final OutputStream outputStream) throws ZipException {
 		try {
 			int currentSplitFileCount = 0;
@@ -2455,6 +2946,18 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Write the central directory and count its bytes</h3>
+	 *
+	 * <h3 class="zh-CN">写出中央目录并统计字节数</h3>
+	 *
+	 * @param outputStream <span class="en-US">Output stream</span>
+	 *                     <span class="zh-CN">输出数据流</span>
+	 * @return <span class="en-US">Size of the encoded central directory in bytes</span>
+	 *         <span class="zh-CN">编码后的中央目录字节数</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private long writeCentralDirectory(final OutputStream outputStream) throws ZipException {
 		if (outputStream == null) {
 			throw new ZipException(0x0000001B002EL);
@@ -2481,6 +2984,22 @@ public final class ZipFile implements Cloneable {
 		return sizeOfCentralDirectory;
 	}
 
+	/**
+	 * <h3 class="en-US">Encode a central directory file header</h3>
+	 *
+	 * <h3 class="zh-CN">编码中央目录文件头</h3>
+	 *
+	 * @param generalFileHeader <span class="en-US">General file header</span>
+	 *                          <span class="zh-CN">中央目录文件头</span>
+	 * @param outputStream <span class="en-US">Output stream</span>
+	 *                     <span class="zh-CN">输出数据流</span>
+	 * @param headerBytes <span class="en-US">Encoded header bytes</span>
+	 *                    <span class="zh-CN">编码后的头部字节</span>
+	 * @return <span class="en-US">Encoded file header length in bytes</span>
+	 *         <span class="zh-CN">编码后的文件头字节数</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private int writeFileHeader(@Nonnull final GeneralFileHeader generalFileHeader, final OutputStream outputStream,
 	                            @Nonnull final ByteArrayOutputStream headerBytes) throws ZipException {
 		if (outputStream == null) {
@@ -2658,6 +3177,22 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Encode the ZIP64 end of central directory</h3>
+	 *
+	 * <h3 class="zh-CN">编码 ZIP64 中央目录结束记录</h3>
+	 *
+	 * @param outputStream <span class="en-US">Output stream</span>
+	 *                     <span class="zh-CN">输出数据流</span>
+	 * @param sizeOfCentralDirectory <span class="en-US">Size of central directory</span>
+	 *                               <span class="zh-CN">中央目录字节数</span>
+	 * @param offsetCentralDirectory <span class="en-US">Offset central directory</span>
+	 *                               <span class="zh-CN">中央目录偏移量</span>
+	 * @param headerBytes <span class="en-US">Encoded header bytes</span>
+	 *                    <span class="zh-CN">编码后的头部字节</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void writeZip64EndOfCentralDirectoryRecord(final OutputStream outputStream, final long sizeOfCentralDirectory,
 	                                                   final long offsetCentralDirectory, final ByteArrayOutputStream headerBytes)
 			throws ZipException {
@@ -2721,6 +3256,18 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Encode the ZIP64 end of central directory locator</h3>
+	 *
+	 * <h3 class="zh-CN">编码 ZIP64 中央目录结束定位记录</h3>
+	 *
+	 * @param outputStream <span class="en-US">Output stream</span>
+	 *                     <span class="zh-CN">输出数据流</span>
+	 * @param headerBytes <span class="en-US">Encoded header bytes</span>
+	 *                    <span class="zh-CN">编码后的头部字节</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void writeZip64EndOfCentralDirectoryLocator(final OutputStream outputStream,
 	                                                    final ByteArrayOutputStream headerBytes) throws ZipException {
 		if (outputStream == null) {
@@ -2758,6 +3305,20 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Encode the end of central directory</h3>
+	 *
+	 * <h3 class="zh-CN">编码中央目录结束记录</h3>
+	 *
+	 * @param sizeOfCentralDirectory <span class="en-US">Size of central directory</span>
+	 *                               <span class="zh-CN">中央目录字节数</span>
+	 * @param offsetCentralDirectory <span class="en-US">Offset central directory</span>
+	 *                               <span class="zh-CN">中央目录偏移量</span>
+	 * @param headerBytes <span class="en-US">Encoded header bytes</span>
+	 *                    <span class="zh-CN">编码后的头部字节</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void writeEndOfCentralDirectoryRecord(final long sizeOfCentralDirectory, final long offsetCentralDirectory,
 	                                              final ByteArrayOutputStream headerBytes) throws ZipException {
 		try {
@@ -2820,6 +3381,18 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Write the encoded ZIP headers</h3>
+	 *
+	 * <h3 class="zh-CN">写出已编码的 ZIP 头部</h3>
+	 *
+	 * @param outputStream <span class="en-US">Output stream</span>
+	 *                     <span class="zh-CN">输出数据流</span>
+	 * @param buffer <span class="en-US">Buffer</span>
+	 *               <span class="zh-CN">数据缓冲区</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void writeZipHeaderBytes(final OutputStream outputStream, final byte[] buffer) throws ZipException {
 		if (buffer == null) {
 			throw new ZipException(0x0000001B0047L);
@@ -2835,6 +3408,16 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Read the end of central directory record</h3>
+	 *
+	 * <h3 class="zh-CN">读取中央目录结束记录</h3>
+	 *
+	 * @param input <span class="en-US">Source of the input data</span>
+	 *              <span class="zh-CN">输入数据源</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void readEndOfCentralDirectoryRecord(final StandardFile input) throws ZipException {
 		if (input == null) {
 			throw new ZipException(0x0000001B0013L);
@@ -2916,6 +3499,16 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Read the ZIP64 end of central directory locator</h3>
+	 *
+	 * <h3 class="zh-CN">读取 ZIP64 中央目录结束定位记录</h3>
+	 *
+	 * @param input <span class="en-US">Source of the input data</span>
+	 *              <span class="zh-CN">输入数据源</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void readZip64EndCentralDirectoryLocator(final StandardFile input) throws ZipException {
 		try {
 			this.zip64EndCentralDirectoryLocator = new Zip64EndCentralDirectoryLocator();
@@ -2980,6 +3573,16 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Decode the ZIP record signature</h3>
+	 *
+	 * <h3 class="zh-CN">解码 ZIP 记录签名</h3>
+	 *
+	 * @param dataBytes <span class="en-US">Data bytes</span>
+	 *                  <span class="zh-CN">输入字节数组</span>
+	 * @return <span class="en-US">Decoded record signature</span>
+	 *         <span class="zh-CN">解码后的记录签名</span>
+	 */
 	private int readSignature(final byte[] dataBytes) {
 		byte[] intBuffer = new byte[4];
 		System.arraycopy(dataBytes, 0, intBuffer, 0, 4);
@@ -2990,6 +3593,16 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Read central directory records</h3>
+	 *
+	 * <h3 class="zh-CN">读取中央目录记录</h3>
+	 *
+	 * @param input <span class="en-US">Source of the input data</span>
+	 *              <span class="zh-CN">输入数据源</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void readCentralDirectory(final StandardFile input) throws ZipException {
 		if (this.endCentralDirectoryRecord == null) {
 			throw new ZipException(0x0000001B0029L);
@@ -3183,6 +3796,16 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Read the ZIP64 end of central directory</h3>
+	 *
+	 * <h3 class="zh-CN">读取 ZIP64 中央目录结束记录</h3>
+	 *
+	 * @param input <span class="en-US">Source of the input data</span>
+	 *              <span class="zh-CN">输入数据源</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private void readZip64EndCentralDirectoryRecord(final StandardFile input) throws ZipException {
 		if (this.zip64EndCentralDirectoryLocator == null) {
 			throw new ZipException(0x0000001B003CL);
@@ -3272,6 +3895,16 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Decode and attach the AES extra record to the header</h3>
+	 *
+	 * <h3 class="zh-CN">解析 AES 扩展记录并保存到文件头</h3>
+	 *
+	 * @param fileHeader <span class="en-US">File header</span>
+	 *                   <span class="zh-CN">ZIP 文件头</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private static void readAndSaveAESExtraDataRecord(final FileHeader fileHeader) throws ZipException {
 		if (fileHeader == null) {
 			throw new ZipException(0x0000001B0030L);
@@ -3311,6 +3944,26 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Decode extended ZIP64 sizes and offsets</h3>
+	 *
+	 * <h3 class="zh-CN">解析 ZIP64 扩展长度与偏移量</h3>
+	 *
+	 * @param extraDataRecords <span class="en-US">Extra data records</span>
+	 *                         <span class="zh-CN">扩展数据记录列表</span>
+	 * @param originalSize <span class="en-US">Original size</span>
+	 *                     <span class="zh-CN">未压缩长度（字节）</span>
+	 * @param compressedSize <span class="en-US">Compressed size</span>
+	 *                       <span class="zh-CN">压缩后长度（字节）</span>
+	 * @param offsetLocalHeader <span class="en-US">Offset local header</span>
+	 *                          <span class="zh-CN">本地文件头偏移量</span>
+	 * @param diskNumberStart <span class="en-US">Disk number start</span>
+	 *                        <span class="zh-CN">条目起始分卷编号</span>
+	 * @return <span class="en-US">Decoded ZIP64 extension information, if present</span>
+	 *         <span class="zh-CN">解析后的 ZIP64 扩展信息（如有）</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private static Zip64ExtendInfo readZip64ExtendInfo(final List<ExtraDataRecord> extraDataRecords, final long originalSize,
 	                                                   final long compressedSize, final long offsetLocalHeader,
 	                                                   final long diskNumberStart) throws ZipException {
@@ -3369,6 +4022,16 @@ public final class ZipFile implements Cloneable {
 		return null;
 	}
 
+	/**
+	 * <h3 class="en-US">Decode ZIP64 information and attach it to the header</h3>
+	 *
+	 * <h3 class="zh-CN">解析 ZIP64 扩展信息并保存到文件头</h3>
+	 *
+	 * @param fileHeader <span class="en-US">File header</span>
+	 *                   <span class="zh-CN">ZIP 文件头</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private static void readAndSaveZip64ExtendInfo(final FileHeader fileHeader) throws ZipException {
 		if (fileHeader == null) {
 			throw new ZipException(0x0000001B002EL);
@@ -3416,6 +4079,20 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Parse the records in the ZIP extra field</h3>
+	 *
+	 * <h3 class="zh-CN">解析 ZIP 扩展字段中的记录</h3>
+	 *
+	 * @param extraFieldBuffer <span class="en-US">Extra field buffer</span>
+	 *                         <span class="zh-CN">扩展字段缓冲区</span>
+	 * @param extraFieldLength <span class="en-US">Extra field length</span>
+	 *                         <span class="zh-CN">扩展字段字节数</span>
+	 * @return <span class="en-US">Parsed extra records</span>
+	 *         <span class="zh-CN">解析后的扩展记录列表</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private static List<ExtraDataRecord> readExtraDataRecords(final byte[] extraFieldBuffer, final int extraFieldLength)
 			throws ZipException {
 		int count = 0;
@@ -3459,6 +4136,20 @@ public final class ZipFile implements Cloneable {
 		return null;
 	}
 
+	/**
+	 * <h3 class="en-US">Count file headers assigned to the specified disk</h3>
+	 *
+	 * <h3 class="zh-CN">统计指定分卷中的文件头数量</h3>
+	 *
+	 * @param fileHeaders <span class="en-US">File headers</span>
+	 *                    <span class="zh-CN">中央目录文件头列表</span>
+	 * @param numOfDisk <span class="en-US">Num of disk</span>
+	 *                  <span class="zh-CN">分卷编号</span>
+	 * @return <span class="en-US">Number of matching entries on the disk</span>
+	 *         <span class="zh-CN">该分卷中的匹配条目数</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private static int countNumberOfFileHeaderEntriesOnDisk(final List<GeneralFileHeader> fileHeaders, final int numOfDisk)
 			throws ZipException {
 		if (fileHeaders == null) {
@@ -3474,6 +4165,20 @@ public final class ZipFile implements Cloneable {
 		return noEntries;
 	}
 
+	/**
+	 * <h3 class="en-US">Read a ZIP integer using the supplied buffer</h3>
+	 *
+	 * <h3 class="zh-CN">使用给定缓冲区读取 ZIP 整数</h3>
+	 *
+	 * @param input <span class="en-US">Source of the input data</span>
+	 *              <span class="zh-CN">输入数据源</span>
+	 * @param bytes <span class="en-US">Bytes</span>
+	 *              <span class="zh-CN">字节数组</span>
+	 * @return <span class="en-US">Decoded integer</span>
+	 *         <span class="zh-CN">解码后的整数</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private static int readIntFromDataInput(final StandardFile input, final byte[] bytes) throws ZipException {
 		try {
 			if (input.read(bytes, 0, 4) == 4) {
@@ -3485,6 +4190,16 @@ public final class ZipFile implements Cloneable {
 		throw new ZipException(0x0000001B0035L);
 	}
 
+	/**
+	 * <h3 class="en-US">Set the extracted file to read-only</h3>
+	 *
+	 * <h3 class="zh-CN">将解压后的文件设为只读</h3>
+	 *
+	 * @param file <span class="en-US">File</span>
+	 *             <span class="zh-CN">待处理文件</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private static void setFileReadOnly(final File file) throws ZipException {
 		if (file == null) {
 			throw new ZipException(0x0000001B0031L);
@@ -3495,6 +4210,18 @@ public final class ZipFile implements Cloneable {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Set the extracted file modification time</h3>
+	 *
+	 * <h3 class="zh-CN">设置解压后文件的最后修改时间</h3>
+	 *
+	 * @param file <span class="en-US">File</span>
+	 *             <span class="zh-CN">待处理文件</span>
+	 * @param lastModify <span class="en-US">Last modify</span>
+	 *                   <span class="zh-CN">最后修改时间</span>
+	 * @throws ZipException <span class="en-US">If the ZIP data or archive operation is invalid</span>
+	 *                      <span class="zh-CN">ZIP 数据无效或归档操作失败时抛出</span>
+	 */
 	private static void setFileLastModify(final File file, final long lastModify) throws ZipException {
 		if (file == null) {
 			throw new ZipException(0x0000001B0031L);

@@ -30,6 +30,10 @@ import org.nervousync.zip.crypto.Cryptor;
  */
 public final class AESEncryptor extends AESCrypto implements Cryptor {
 
+	/**
+	 * <span class="en-US">Finished</span>
+	 * <span class="zh-CN">加密器是否已结束</span>
+	 */
 	private boolean finished = Boolean.FALSE;
 
 	/**

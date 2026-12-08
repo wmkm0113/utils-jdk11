@@ -24,14 +24,50 @@ package org.nervousync.zip.models.central;
  */
 public final class EndCentralDirectoryRecord {
 
+	/**
+	 * <span class="en-US">Signature</span>
+	 * <span class="zh-CN">ZIP 记录签名</span>
+	 */
 	private long signature;
+	/**
+	 * <span class="en-US">Index of this disk</span>
+	 * <span class="zh-CN">当前分卷编号</span>
+	 */
 	private int indexOfThisDisk;
+	/**
+	 * <span class="en-US">Index of this disk start of central directory</span>
+	 * <span class="zh-CN">中央目录起始分卷编号</span>
+	 */
 	private int indexOfThisDiskStartOfCentralDirectory;
+	/**
+	 * <span class="en-US">Total of entries in central directory on this disk</span>
+	 * <span class="zh-CN">当前分卷中的中央目录条目数</span>
+	 */
 	private int totalOfEntriesInCentralDirectoryOnThisDisk;
+	/**
+	 * <span class="en-US">Total number of central directory entries</span>
+	 * <span class="zh-CN">中央目录中的条目总数</span>
+	 */
 	private int totalOfEntriesInCentralDirectory;
+	/**
+	 * <span class="en-US">Size of central directory</span>
+	 * <span class="zh-CN">中央目录字节数</span>
+	 */
 	private long sizeOfCentralDirectory;
+	/**
+	 * <span class="en-US">Byte offset of the central directory</span>
+	 * <span class="zh-CN">中央目录起始偏移量</span>
+	 */
 	private long offsetOfStartOfCentralDirectory;
+	/**
+	 * <span class="en-US">Comment length</span>
+	 * <span class="zh-CN">注释字节数</span>
+	 */
 	private int commentLength;
+	/**
+	 * <span class="en-US">Comment bytes</span>
+	 * <span class="zh-CN">原始注释字节</span>
+	 */
 	private byte[] commentBytes;
 
 	/**

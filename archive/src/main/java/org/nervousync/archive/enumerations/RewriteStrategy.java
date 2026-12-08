@@ -25,5 +25,19 @@ package org.nervousync.archive.enumerations;
  * @version $Revision: 1.0.0 $ $Date: Oct 26, 2026 09:37:28 $
  */
 public enum RewriteStrategy {
-	AUTO, APPEND, FULL
+	/**
+	 * <span class="en-US">Select automatically</span>
+	 * <span class="zh-CN">自动选择处理方式</span>
+	 */
+	AUTO,
+	/**
+	 * <span class="en-US">Append</span>
+	 * <span class="zh-CN">追加写入归档</span>
+	 */
+	APPEND,
+	/**
+	 * <span class="en-US">Rewrite the complete archive</span>
+	 * <span class="zh-CN">完整重写归档</span>
+	 */
+	FULL
 }

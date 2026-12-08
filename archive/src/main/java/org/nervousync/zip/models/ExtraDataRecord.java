@@ -24,8 +24,20 @@ package org.nervousync.zip.models;
  */
 public final class ExtraDataRecord {
 
+	/**
+	 * <span class="en-US">Header</span>
+	 * <span class="zh-CN">扩展记录头部</span>
+	 */
 	private long header;
+	/**
+	 * <span class="en-US">Data length in bytes</span>
+	 * <span class="zh-CN">数据长度（字节）</span>
+	 */
 	private int dataSize;
+	/**
+	 * <span class="en-US">Data content</span>
+	 * <span class="zh-CN">扩展记录数据</span>
+	 */
 	private byte[] dataContent;
 
 	/**

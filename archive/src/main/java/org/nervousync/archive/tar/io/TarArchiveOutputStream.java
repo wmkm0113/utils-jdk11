@@ -18,13 +18,19 @@
 package org.nervousync.archive.tar.io;
 
 import jakarta.annotation.Nonnull;
+import org.nervousync.archive.ArchiveEntry;
+import org.nervousync.archive.DataFile;
 import org.nervousync.archive.commons.TarGlobals;
+import org.nervousync.archive.core.CommitListener;
 import org.nervousync.archive.enumerations.CompressionFraming;
 import org.nervousync.archive.enumerations.EntryType;
 import org.nervousync.archive.io.bzip2.BZip2OutputStream;
 import org.nervousync.archive.io.xz.XZOutputStream;
+import org.nervousync.archive.options.ArchiveLimit;
 import org.nervousync.archive.options.ArchiveOptions;
 import org.nervousync.archive.tar.TarOptions;
+import org.nervousync.archive.tar.models.header.HeaderBlock;
+import org.nervousync.commons.Globals;
 import org.nervousync.utils.commons.RawUtils;
 import org.nervousync.utils.commons.StringUtils;
 
@@ -83,6 +89,21 @@ public final class TarArchiveOutputStream extends OutputStream {
 	 * <span class="zh-CN">用于分卷输出的写入器，单卷输出时为 null。</span>
 	 */
 	private final TarVolumeWriter volumeWriter;
+	/**
+	 * <span class="en-US">Number of processed members</span>
+	 * <span class="zh-CN">已处理的条目数</span>
+	 */
+	private long entryCount;
+	/**
+	 * <span class="en-US">Stored body bytes</span>
+	 * <span class="zh-CN">已存储的正文总字节数</span>
+	 */
+	private long storedBodyBytes;
+	/**
+	 * <span class="en-US">Original body bytes</span>
+	 * <span class="zh-CN">原始正文总字节数</span>
+	 */
+	private long originalBodyBytes;
 	/**
 	 * <span class="en-US">Bytes written</span>
 	 * <span class="zh-CN">写入字节数</span>
@@ -158,6 +179,55 @@ public final class TarArchiveOutputStream extends OutputStream {
 	}
 
 	/**
+	 * <h3 class="en-US">Open a staging file for a new TAR archive. Finish and close the stream before publishing it.</h3>
+	 * <h3 class="zh-CN">为新 TAR 归档打开暂存文件，发布前须完成写入并关闭流。</h3>
+	 *
+	 * @param destination    <span class="en-US">Destination output stream</span>
+	 *                       <span class="zh-CN">目标输出流</span>
+	 * @param options        <span class="en-US">Filename charset and archive limits.</span>
+	 *                       <span class="zh-CN">文件名字符集与归档限制。</span>
+	 * @param tarOptions     <span class="en-US">TAR member compression and volume settings.</span>
+	 *                       <span class="zh-CN">TAR 条目正文压缩与分卷配置。</span>
+	 * @param archiveFraming <span class="en-US">Archive or per-volume compression. Use RAW when requesting member compression.</span>
+	 *                       <span class="zh-CN">整包或逐卷压缩格式。启用条目正文压缩时使用 RAW。</span>
+	 * @throws IOException <span class="en-US">If staging cannot start or the requested compression and volume settings are incompatible.</span>
+	 *                     <span class="zh-CN">无法开始暂存，或压缩与分卷设置不兼容时抛出。</span>
+	 */
+	public TarArchiveOutputStream(final OutputStream destination, @Nonnull final ArchiveOptions options,
+	                              @Nonnull final TarOptions tarOptions, final CompressionFraming archiveFraming)
+			throws IOException {
+		Objects.requireNonNull(destination, "destination");
+		this.options = Objects.requireNonNull(options, "options");
+		this.tarOptions = Objects.requireNonNull(tarOptions, "tarOptions");
+		Objects.requireNonNull(archiveFraming, "archiveFraming");
+
+		if (tarOptions.isSplitArchive()) {
+			throw new IOException("A single output stream cannot publish TAR volumes");
+		}
+		if (archiveFraming != CompressionFraming.RAW
+				&& tarOptions.getFraming() != CompressionFraming.RAW) {
+			throw new IOException("Choose member compression or whole archive compression");
+		}
+
+		this.filePath = null;
+		this.volumeWriter = null;
+		this.remainingHeaderBytes = options.getArchiveLimit().getMaxHeaderBytes();
+
+		OutputStream borrowed = new FilterOutputStream(destination) {
+			@Override
+			public void write(@Nonnull byte[] bytes, int offset, int length) throws IOException {
+				out.write(bytes, offset, length);
+			}
+
+			@Override
+			public void close() throws IOException {
+				flush();
+			}
+		};
+		this.outputStream = outputStream(borrowed, archiveFraming, tarOptions.getCompressionLevel());
+	}
+
+	/**
 	 * {@inheritDoc}
 	 */
 	@Override
@@ -207,7 +277,7 @@ public final class TarArchiveOutputStream extends OutputStream {
 		if (!this.closed) {
 			try (OutputStream ignore = this.outputStream) {
 				if (!this.failed) {
-					this.finish();
+					this.finishTarBlocks();
 				}
 			} catch (IOException | RuntimeException e) {
 				this.failed = true;
@@ -226,6 +296,24 @@ public final class TarArchiveOutputStream extends OutputStream {
 	 *                     <span class="zh-CN">无法写入结束块时抛出。</span>
 	 */
 	public void finish() throws IOException {
+		if (this.failed) {
+			throw new IOException("TAR output has failed");
+		}
+		if (this.filePath == null) {
+			this.close();
+		} else {
+			this.finishTarBlocks();
+		}
+	}
+
+	/**
+	 * <h3 class="en-US">Append the two 512-byte TAR end blocks once. The stream must still be closed before publication.</h3>
+	 * <h3 class="zh-CN">写入两个 512 字节的 TAR 结束块，重复调用不会追加。发布前仍须关闭流。</h3>
+	 *
+	 * @throws IOException <span class="en-US">If the end blocks cannot be written.</span>
+	 *                     <span class="zh-CN">无法写入结束块时抛出。</span>
+	 */
+	private void finishTarBlocks() throws IOException {
 		if (!this.finished) {
 			this.write(END);
 			this.finished = true;
@@ -270,21 +358,26 @@ public final class TarArchiveOutputStream extends OutputStream {
 	 * <h3 class="en-US">Atomically publish a finished, successfully closed archive. For split output, move the complete volume directory into place.</h3>
 	 * <h3 class="zh-CN">原子发布已完成且成功关闭的归档。分卷输出将完整的卷目录移至目标路径。</h3>
 	 *
-	 * @param target <span class="en-US">Destination file for a single archive, or a new directory path for split output.</span>
-	 *               <span class="zh-CN">单卷的目标文件，或分卷的新目录路径。</span>
+	 * @param target   <span class="en-US">Destination file for a single archive, or a new directory path for split output.</span>
+	 *                 <span class="zh-CN">单卷的目标文件，或分卷的新目录路径。</span>
+	 * @param dataFile <span class="en-US">Data file</span>
+	 *                 <span class="zh-CN">数据文件</span>
 	 * @throws IOException <span class="en-US">If the stream is unfinished, open or failed, a split destination exists, a volume cannot fit, or publication fails.</span>
 	 *                     <span class="zh-CN">流未完成、未关闭或已失败，分卷目标已存在、卷容量不足或发布失败时抛出。</span>
 	 */
-	public void publish(final Path target) throws IOException {
+	public void publish(final Path target, final DataFile dataFile) throws IOException {
 		if (!this.closed || !this.finished || this.failed) {
 			throw new IOException("TAR output must be finished and closed successfully before publishing");
 		}
+		if (this.filePath == null) {
+			throw new IOException("Stream output has no staged file to publish");
+		}
 		Path stagedArchive = Path.of(this.filePath);
 		if (this.volumeWriter == null) {
-			Files.move(stagedArchive, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+			dataFile.publishArchive(stagedArchive, target.toString(), true);
 			this.volumes = Collections.singletonList(target.toString());
 		} else {
-			this.volumes = this.volumeWriter.publish(stagedArchive, target);
+			this.volumes = this.volumeWriter.publish(stagedArchive, target, dataFile);
 		}
 	}
 
@@ -315,18 +408,336 @@ public final class TarArchiveOutputStream extends OutputStream {
 	 */
 	public void writeEntry(final EntryType type, final String path, final String linkPath, final Path payload,
 	                       final long storedSize, final Instant modified, final Instant lastAccess,
-	                       final Instant creation, final int unixMode) throws IOException {
+	                       final Instant creation, final int unixMode, final CommitListener listener) throws IOException {
 		try {
 			this.writeHeader(type, path, linkPath, storedSize, modified, lastAccess, creation, unixMode);
-			if (type == EntryType.FILE && Files.copy(payload, this) != storedSize) {
-				throw new IOException("Staged TAR entry size changed: " + path);
+			try (InputStream input = type == EntryType.FILE ? Files.newInputStream(payload) : InputStream.nullInputStream()) {
+				this.copyPayload(input, storedSize, path, listener, new byte[65536]);
+				if (input.read() != -1) {
+					throw new IOException("Staged TAR entry size changed: " + path);
+				}
 			}
-			int padding = (int) ((TarGlobals.LENGTH - storedSize % TarGlobals.LENGTH) % TarGlobals.LENGTH);
-			this.write(END, 0, padding);
+			this.writePadding(storedSize);
 		} catch (IOException | RuntimeException e) {
 			this.failed = true;
 			throw e;
 		}
+	}
+
+	/**
+	 * <h3 class="en-US">Write the archive entry data</h3>
+	 * <h3 class="zh-CN">写入条目信息</h3>
+	 *
+	 * @param archiveEntry <span class="en-US">Archive entry</span>
+	 *                     <span class="zh-CN">归档条目</span>
+	 * @param inputStream  <span class="en-US">Caller-owned stream containing the entire file. Members with unknown size ({@code -1}) or member compression are staged before their header is written.</span>
+	 *                     <span class="zh-CN">普通文件的完整正文，由调用方关闭。长度未知（{@code -1}）或启用条目压缩时，先暂存本条目，再写入条目头。</span>
+	 * @throws IOException <span class="en-US">Data invalid or an error occurs when write data</span>
+	 *                     <span class="zh-CN">数据错误或写数据过程中出错</span>
+	 */
+	public void writeEntry(@Nonnull final ArchiveEntry archiveEntry, @Nonnull final InputStream inputStream)
+			throws IOException {
+		Objects.requireNonNull(archiveEntry, "archiveEntry");
+		Objects.requireNonNull(inputStream, "inputStream");
+
+		if (this.closed || this.finished || this.failed) {
+			throw new IOException("TAR output is not writable");
+		}
+
+		long size = archiveEntry.getUncompressedSize();
+		if (archiveEntry.getEntryType() != EntryType.FILE || size < Globals.DEFAULT_VALUE_LONG) {
+			throw new IOException("Expected a regular TAR file with a non-negative size or -1");
+		}
+
+		CompressionFraming memberFraming =
+				this.tarOptions.isSplitFirst() ? CompressionFraming.RAW : this.tarOptions.getFraming();
+		String path = archiveEntry.getEntryPath();
+		try {
+			ArchiveLimit limit = this.options.getArchiveLimit();
+			long inputBudget = Math.min(limit.getMaxEntryBytes(), limit.getMaxTotalBytes() - this.originalBodyBytes);
+			if (size > inputBudget) {
+				throw new IOException("TAR input exceeds archive limit: " + path);
+			}
+			if (memberFraming == CompressionFraming.RAW && size >= 0) {
+				this.writeHeader(EntryType.FILE, path, null, size, archiveEntry.getLastModified(),
+						archiveEntry.getLastAccessTime(), archiveEntry.getCreationTime(), archiveEntry.getUnixMode());
+				copyBody(inputStream, this, size, inputBudget, path);
+				this.writePadding(size);
+				this.originalBodyBytes += size;
+			} else {
+				this.originalBodyBytes += this.writeStagedEntry(archiveEntry, inputStream, memberFraming, inputBudget);
+			}
+		} catch (IOException | RuntimeException e) {
+			this.failed = true;
+			throw e;
+		}
+	}
+
+	/**
+	 * <h3 class="en-US">Stage the payload and write the TAR member with its stored size</h3>
+	 *
+	 * <h3 class="zh-CN">暂存正文并按实际存储长度写出 TAR 成员</h3>
+	 *
+	 * @param entry <span class="en-US">Archive member metadata</span>
+	 *              <span class="zh-CN">条目元数据</span>
+	 * @param source <span class="en-US">Source</span>
+	 *               <span class="zh-CN">输入源</span>
+	 * @param framing <span class="en-US">Compression stream framing</span>
+	 *                <span class="zh-CN">压缩封装格式</span>
+	 * @param inputBudget <span class="en-US">Maximum number of input bytes</span>
+	 *                    <span class="zh-CN">允许读入的最大字节数</span>
+	 * @return <span class="en-US">Number of original payload bytes</span>
+	 *         <span class="zh-CN">原始正文字节数</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
+	private long writeStagedEntry(@Nonnull final ArchiveEntry entry, final InputStream source,
+	                              final CompressionFraming framing, final long inputBudget) throws IOException {
+		String path = entry.getEntryPath();
+		long storedBudget = this.storedSizeBudget(path);
+		Path payload = Files.createTempFile("nervousync-tar-entry-", ".tmp");
+		try (Closeable ignore = () -> Files.deleteIfExists(payload)) {
+			long originalSize;
+			try (OutputStream file = Files.newOutputStream(payload);
+			     OutputStream encoder = outputStream(limitedPayload(file, storedBudget, path),
+					     framing, this.tarOptions.getCompressionLevel())) {
+				originalSize = copyBody(source, encoder, entry.getUncompressedSize(), inputBudget, path);
+			}
+			this.writeEntry(EntryType.FILE, path, null, payload, Files.size(payload), entry.getLastModified(),
+					entry.getLastAccessTime(), entry.getCreationTime(), entry.getUnixMode(), null);
+			return originalSize;
+		}
+	}
+
+	/**
+	 * <h3 class="en-US">Copy the member body within its input budget</h3>
+	 *
+	 * <h3 class="zh-CN">在输入限额内复制成员正文</h3>
+	 *
+	 * @param input <span class="en-US">Source of the input data</span>
+	 *              <span class="zh-CN">输入数据源</span>
+	 * @param output <span class="en-US">Destination for output data</span>
+	 *               <span class="zh-CN">数据输出目标</span>
+	 * @param declaredSize <span class="en-US">Declared size</span>
+	 *                     <span class="zh-CN">声明的正文长度</span>
+	 * @param inputBudget <span class="en-US">Maximum number of input bytes</span>
+	 *                    <span class="zh-CN">允许读入的最大字节数</span>
+	 * @param path <span class="en-US">Path</span>
+	 *             <span class="zh-CN">路径</span>
+	 * @return <span class="en-US">Number of bytes copied</span>
+	 *         <span class="zh-CN">实际复制的字节数</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
+	private static long copyBody(final InputStream input, final OutputStream output, final long declaredSize,
+	                             final long inputBudget, final String path) throws IOException {
+		long maximum = declaredSize >= 0 ? declaredSize : inputBudget;
+		long copied = 0;
+		byte[] buffer = new byte[Globals.DEFAULT_BUFFER_SIZE];
+		while (copied < maximum) {
+			int count = input.read(buffer, 0, (int) Math.min(maximum - copied, buffer.length));
+			if (count < 0) {
+				if (declaredSize >= 0) {
+					throw new EOFException("TAR entry shorter than declared: " + path);
+				}
+				return copied;
+			}
+			output.write(buffer, 0, count);
+			copied += count;
+		}
+		if (input.read() != -1) {
+			throw new IOException((declaredSize >= 0 ? "TAR entry exceeds declared size: "
+					: "TAR input exceeds archive limit: ") + path);
+		}
+		return copied;
+	}
+
+	/**
+	 * <h3 class="en-US">Wrap the destination with a payload byte limit</h3>
+	 *
+	 * <h3 class="zh-CN">为目标输出流设置正文大小上限</h3>
+	 *
+	 * @param target <span class="en-US">Destination</span>
+	 *               <span class="zh-CN">目标</span>
+	 * @param budget <span class="en-US">Budget</span>
+	 *               <span class="zh-CN">可用字节数</span>
+	 * @param path <span class="en-US">Path</span>
+	 *             <span class="zh-CN">路径</span>
+	 * @return <span class="en-US">Output stream enforcing the byte budget</span>
+	 *         <span class="zh-CN">执行字节限额检查的输出流</span>
+	 */
+	@Nonnull
+	private static OutputStream limitedPayload(final OutputStream target, final long budget, final String path) {
+		return new FilterOutputStream(target) {
+			/**
+			 * <span class="en-US">Remaining byte allowance</span>
+			 * <span class="zh-CN">剩余字节数</span>
+			 */
+			private long remaining = budget;
+
+			@Override
+			public void write(final int value) throws IOException {
+				if (remaining == 0) {
+					throw new IOException("Stored TAR entry exceeds archive limit: " + path);
+				}
+				out.write(value);
+				remaining--;
+			}
+
+			@Override
+			public void write(@Nonnull final byte[] bytes, final int offset, final int length) throws IOException {
+				Objects.checkFromIndexSize(offset, length, bytes.length);
+				if (length > remaining) {
+					throw new IOException("Stored TAR entry exceeds archive limit: " + path);
+				}
+				out.write(bytes, offset, length);
+				remaining -= length;
+			}
+		};
+	}
+
+	/**
+	 * <h3 class="en-US">Calculate the remaining stored payload allowance</h3>
+	 *
+	 * <h3 class="zh-CN">计算当前成员可用的存储字节数</h3>
+	 *
+	 * @param path <span class="en-US">Path</span>
+	 *             <span class="zh-CN">路径</span>
+	 * @return <span class="en-US">Remaining stored bytes allowed for this member</span>
+	 *         <span class="zh-CN">该成员可用的剩余存储字节数</span>
+	 * @throws IOException <span class="en-US">If the archive entry count or path length exceeds its limit</span>
+	 *                     <span class="zh-CN">条目数或路径长度超过限额时抛出</span>
+	 */
+	private long storedSizeBudget(final String path) throws IOException {
+		ArchiveLimit limit = this.options.getArchiveLimit();
+		if (this.entryCount >= limit.getMaxEntries() || path.length() > limit.getMaxNameCharacters()) {
+			throw new IOException("TAR write limit exceeded: " + path);
+		}
+		return Math.min(limit.getMaxEntryBytes(), limit.getMaxTotalBytes() - this.storedBodyBytes);
+	}
+
+	/**
+	 * <h3 class="en-US">Copy entry data and report commit progress</h3>
+	 *
+	 * <h3 class="zh-CN">复制条目数据并报告提交进度</h3>
+	 *
+	 * @param input <span class="en-US">Source of the input data</span>
+	 *              <span class="zh-CN">输入数据源</span>
+	 * @param size <span class="en-US">Size</span>
+	 *             <span class="zh-CN">大小（字节）</span>
+	 * @param path <span class="en-US">Path</span>
+	 *             <span class="zh-CN">路径</span>
+	 * @param listener <span class="en-US">Progress callback that can cancel the copy</span>
+	 *                 <span class="zh-CN">可取消复制的进度回调</span>
+	 * @param buffer <span class="en-US">Buffer</span>
+	 *               <span class="zh-CN">数据缓冲区</span>
+	 * @throws IOException <span class="en-US">If copying fails or the listener cancels the commit</span>
+	 *                     <span class="zh-CN">复制失败或监听器取消提交时抛出</span>
+	 */
+	public void copyPayload(final InputStream input, final long size, final String path,
+	                        final CommitListener listener, final byte[] buffer) throws IOException {
+		long copied = 0;
+		while (true) {
+			if (listener != null && !listener.onProgress(path, copied)) {
+				throw new InterruptedIOException("TAR commit cancelled at " + path);
+			}
+			if (copied == size) {
+				return;
+			}
+			int count = input.read(buffer, 0, (int) Math.min(size - copied, buffer.length));
+			if (count <= 0) {
+				throw new EOFException("Truncated TAR member: " + path);
+			}
+			this.write(buffer, 0, count);
+			copied += count;
+		}
+	}
+
+	/**
+	 * Copies original member metadata, overriding only the effective name for a renamed member.
+	 */
+	public void copyMemberHeaders(final InputStream input, long length, final String renamed) throws IOException {
+		DataInputStream data = new DataInputStream(input);
+		boolean localPath = false;
+		while (length >= 512) {
+			byte[] header = new byte[512];
+			data.readFully(header);
+			length -= 512;
+			if (length == 0) {
+				if (renamed != null && !localPath) {
+					byte[] pax = encodePaxHeader(renamed, null, null, null, null, null);
+					this.writeExtension(pax);
+				}
+				this.write(header);
+				return;
+			}
+			HeaderBlock block = new HeaderBlock(header);
+			if (block.getKind() == HeaderBlock.Kind.VOLUME_LABEL) {
+				this.write(header);
+				continue;
+			}
+			long size = block.getSize();
+			if (size < 0 || size > TarGlobals.MAX_PAX_BODY) {
+				throw new IOException("Invalid TAR extension size");
+			}
+			int padded = ((int) size + 511) / 512 * 512;
+			if (padded > length) {
+				throw new IOException("Invalid TAR extension offset");
+			}
+			byte[] body = new byte[padded];
+			data.readFully(body);
+			length -= padded;
+			if (renamed != null && block.getKind() == HeaderBlock.Kind.LONG_NAME) {
+				continue; // The local PAX path supplies the replacement name.
+			}
+			if (renamed != null && block.getKind() == HeaderBlock.Kind.PAX_LOCAL) {
+				ByteArrayOutputStream records = new ByteArrayOutputStream();
+				records.write(body, 0, (int) size);
+				writePaxRecord(records, "path", renamed);
+				if (records.size() > TarGlobals.MAX_PAX_BODY) {
+					throw new IOException("Renamed TAR extension exceeds limit");
+				}
+				writeOctal(header, 124, 12, records.size());
+				checksum(header);
+				body = Arrays.copyOf(records.toByteArray(), (records.size() + 511) / 512 * 512);
+				localPath = true;
+			}
+			this.writeExtension(header);
+			this.writeExtension(body);
+		}
+		throw new IOException("Missing TAR member header");
+	}
+
+	/**
+	 * <h3 class="en-US">Write TAR extension bytes</h3>
+	 *
+	 * <h3 class="zh-CN">写出 TAR 扩展数据</h3>
+	 *
+	 * @param bytes <span class="en-US">Bytes</span>
+	 *              <span class="zh-CN">字节数组</span>
+	 * @throws IOException <span class="en-US">If the extension exceeds the header budget or writing fails</span>
+	 *                     <span class="zh-CN">扩展数据超出头部限额或写入失败时抛出</span>
+	 */
+	private void writeExtension(final byte[] bytes) throws IOException {
+		if (bytes.length > this.remainingHeaderBytes) {
+			throw new IOException("TAR extension metadata exceeds header budget");
+		}
+		this.remainingHeaderBytes -= bytes.length;
+		this.write(bytes);
+	}
+
+	/**
+	 * <h3 class="en-US">Write the padding data bytes</h3>
+	 * <h3 class="zh-CN">写入填充数据</h3>
+	 *
+	 * @param size <span class="en-US">Stored payload bytes, zero for directories and links.</span>
+	 *             <span class="zh-CN">实际正文的字节数，目录和链接取零。</span>
+	 * @throws IOException <span class="en-US">If an error occurs when write padding data</span>
+	 *                     <span class="zh-CN">写入数据出错</span>
+	 */
+	private void writePadding(final long size) throws IOException {
+		int padding = (int) ((TarGlobals.LENGTH - size % TarGlobals.LENGTH) % TarGlobals.LENGTH);
+		this.write(END, 0, padding);
 	}
 
 	/**
@@ -355,8 +766,13 @@ public final class TarArchiveOutputStream extends OutputStream {
 	public void writeHeader(@Nonnull final EntryType type, final String path, final String linkPath, final long size,
 	                        final Instant modified, final Instant lastAccess, final Instant creation,
 	                        final int unixMode) throws IOException {
+		if (size < 0 || size > this.storedSizeBudget(path)) {
+			throw new IOException("TAR write limit exceeded: " + path);
+		}
 		int dataLength = writeMemberHeader(this, type, path, linkPath, this.options.getCharset(), size,
 				modified, lastAccess, creation, unixMode, this.remainingHeaderBytes);
+		this.entryCount++;
+		this.storedBodyBytes += size;
 		this.remainingHeaderBytes -= dataLength;
 		this.bodyOffset = this.bytesWritten;
 
@@ -1023,17 +1439,20 @@ public final class TarArchiveOutputStream extends OutputStream {
 		 * <h3 class="en-US">Build the physical volumes and atomically publish their directory.</h3>
 		 * <h3 class="zh-CN">生成物理卷并原子发布卷目录。</h3>
 		 *
-		 * @param archive <span class="en-US">Completed staging file containing the source byte stream.</span>
-		 *                <span class="zh-CN">存放完整源字节流的暂存文件。</span>
-		 * @param target  <span class="en-US">New directory path for the final volume set.</span>
-		 *                <span class="zh-CN">整组卷的目标目录路径。</span>
+		 * @param archive  <span class="en-US">Completed staging file containing the source byte stream.</span>
+		 *                 <span class="zh-CN">存放完整源字节流的暂存文件。</span>
+		 * @param target   <span class="en-US">New directory path for the final volume set.</span>
+		 *                 <span class="zh-CN">整组卷的目标目录路径。</span>
+		 * @param dataFile <span class="en-US">Data file</span>
+		 *                 <span class="zh-CN">数据文件</span>
 		 * @return <span class="en-US">Published paths in volume-number order.</span>
 		 * <span class="zh-CN">按卷号排列的已发布路径。</span>
 		 * @throws IOException <span class="en-US">If the set cannot be written within the limit or published.</span>
 		 *                     <span class="zh-CN">无法按大小限制写卷或发布失败时抛出。</span>
 		 */
 		@Nonnull
-		public List<String> publish(@Nonnull final Path archive, final Path target) throws IOException {
+		public List<String> publish(@Nonnull final Path archive, final Path target, final DataFile dataFile)
+				throws IOException {
 			this.number = 0;
 			Path parts = Files.createTempDirectory(archive.getParent(), "volumes-");
 			try {
@@ -1043,14 +1462,11 @@ public final class TarArchiveOutputStream extends OutputStream {
 						position += this.writeVolume(input, position, parts);
 					}
 				}
-				if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
-					throw new FileAlreadyExistsException(target.toString());
-				}
 				List<String> publishedVolumes = new ArrayList<>(this.number);
 				for (int i = 1; i <= this.number; i++) {
 					publishedVolumes.add(target.resolve(this.options.volumeName(i)).toString());
 				}
-				Files.move(parts, target, StandardCopyOption.ATOMIC_MOVE);
+				dataFile.publishArchive(parts, target.toString(), false);
 				return publishedVolumes;
 			} catch (IOException | RuntimeException failure) {
 				try (DirectoryStream<Path> files = Files.newDirectoryStream(parts)) {
@@ -1285,7 +1701,7 @@ public final class TarArchiveOutputStream extends OutputStream {
 
 		/**
 		 * <h3 class="en-US">Encode a nonnegative number in a twelve-byte TAR field, using binary encoding beyond the octal limit.</h3>
-		 * <h3 class="zh-CN">将非负数编码到十二字节的 TAR 字段，超过八进制上限时采用二进制。</h3>
+		 * <h3 class="zh-CN">将非负数编码到十二个字节的 TAR 字段，超过八进制上限时采用二进制。</h3>
 		 *
 		 * @param header <span class="en-US">Destination header block.</span>
 		 *               <span class="zh-CN">目标头块。</span>

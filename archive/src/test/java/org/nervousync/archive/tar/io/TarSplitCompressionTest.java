@@ -28,7 +28,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.nervousync.archive.ArchiveFile;
-import org.nervousync.archive.core.DataFile;
+import org.nervousync.archive.DataFile;
 import org.nervousync.archive.data.LocalDataFile;
 import org.nervousync.archive.enumerations.EntryType;
 import org.nervousync.archive.enumerations.OverrideMode;
@@ -83,7 +83,7 @@ class TarSplitCompressionTest {
 		byte[] logical = Arrays.copyOf(bytes.toByteArray(), 512 + finalBytes);
 		Path first = Files.write(directory.resolve("sample.001"), Arrays.copyOf(logical, 512));
 		Path last = Files.write(directory.resolve("sample.002"), Arrays.copyOfRange(logical, 512, logical.length));
-		try (var input = new TarArchiveInputStream.VolumeInputStream(Arrays.asList(first.toString(), last.toString()), CompressionFraming.RAW, type, StandardCharsets.UTF_8)) {
+		try (var input = new TarSplitInputStream.VolumeInputStream(Arrays.asList(first.toString(), last.toString()), CompressionFraming.RAW, type, StandardCharsets.UTF_8)) {
 			assertArrayEquals(logical, input.readNBytes(logical.length));
 			if (finalBytes == 1024) {
 				assertEquals(-1, input.read());
@@ -252,7 +252,7 @@ class TarSplitCompressionTest {
 		TarOptions tar = single ? TarOptions.newBuilder().build() : options(!stream);
 		try (LocalDataFile source = new LocalDataFile(first.toString(), "r")) {
 			assertThrows(IOException.class, () -> {
-				try (var input = new TarArchiveInputStream(source, framing, tar, StandardCharsets.UTF_8)) {
+				try (var input = new TarSplitInputStream(source, framing, tar, StandardCharsets.UTF_8)) {
 					input.read();
 				}
 			});
@@ -275,7 +275,7 @@ class TarSplitCompressionTest {
 		Path first = Files.write(directory.resolve("sample.001"), compress(new byte[0], codec));
 		Path second = Files.write(directory.resolve("sample.002"), new byte[]{0, 0, 0, 0});
 		IOException failure;
-		try (var input = new TarArchiveInputStream.VolumeInputStream(List.of(first.toString(), second.toString()),
+		try (var input = new TarSplitInputStream.VolumeInputStream(List.of(first.toString(), second.toString()),
 				framing, splitType, StandardCharsets.UTF_8)) {
 			failure = assertThrows(IOException.class, input::read);
 			IOException retry = assertThrows(IOException.class, input::read);
@@ -301,7 +301,7 @@ class TarSplitCompressionTest {
 				: codec.equals("xz") ? CompressionFraming.XZ : CompressionFraming.BZIP2_STREAM;
 
 		IOException failure;
-		try (var input = new TarArchiveInputStream.VolumeInputStream(Arrays.asList(first.toString(), second.toString(), third.toString()),
+		try (var input = new TarSplitInputStream.VolumeInputStream(Arrays.asList(first.toString(), second.toString(), third.toString()),
 				framing, TarOptions.SplitType.GNU, StandardCharsets.UTF_8)) {
 			assertEquals(cut, input.readNBytes(cut).length);
 			failure = assertThrows(IOException.class, input::read);
@@ -349,7 +349,7 @@ class TarSplitCompressionTest {
 		}
 
 		IOException failure;
-		try (var input = new TarArchiveInputStream.VolumeInputStream(parts.stream().map(Path::toString).collect(java.util.stream.Collectors.toList()),
+		try (var input = new TarSplitInputStream.VolumeInputStream(parts.stream().map(Path::toString).collect(java.util.stream.Collectors.toList()),
 				framing, splitType, StandardCharsets.UTF_8)) {
 			assertEquals(8192, input.readNBytes(8192).length);
 			failure = assertThrows(IOException.class, input::read);
@@ -381,7 +381,7 @@ class TarSplitCompressionTest {
 		CompressionFraming framing = codec.equals("gz") ? CompressionFraming.GZIP
 				: codec.equals("xz") ? CompressionFraming.XZ : CompressionFraming.BZIP2_STREAM;
 		IOException failure;
-		try (var input = new TarArchiveInputStream.VolumeInputStream(parts.stream().map(Path::toString).collect(java.util.stream.Collectors.toList()),
+		try (var input = new TarSplitInputStream.VolumeInputStream(parts.stream().map(Path::toString).collect(java.util.stream.Collectors.toList()),
 				framing, splitType, StandardCharsets.UTF_8)) {
 			failure = assertThrows(IOException.class, () -> input.transferTo(OutputStream.nullOutputStream()));
 			IOException retry = assertThrows(IOException.class, input::read);
@@ -413,7 +413,7 @@ class TarSplitCompressionTest {
 		CompressionFraming framing = codec.equals("gz") ? CompressionFraming.GZIP
 				: codec.equals("xz") ? CompressionFraming.XZ : CompressionFraming.BZIP2_STREAM;
 		IOException failure;
-		try (var input = new TarArchiveInputStream.VolumeInputStream(parts.stream().map(Path::toString).collect(java.util.stream.Collectors.toList()),
+		try (var input = new TarSplitInputStream.VolumeInputStream(parts.stream().map(Path::toString).collect(java.util.stream.Collectors.toList()),
 				framing, splitType, StandardCharsets.UTF_8)) {
 			failure = assertThrows(IOException.class, () -> input.transferTo(OutputStream.nullOutputStream()));
 			IOException retry = assertThrows(IOException.class, input::read);
@@ -520,7 +520,7 @@ class TarSplitCompressionTest {
 		int bodyStart = scenario.equals("missing") ? nextHeader : cut;
 		volume.write(tar, bodyStart, tar.length - bodyStart);
 		Files.write(second, volume.toByteArray());
-		try (var input = new TarArchiveInputStream.VolumeInputStream(Arrays.asList(first.toString(), second.toString()),
+		try (var input = new TarSplitInputStream.VolumeInputStream(Arrays.asList(first.toString(), second.toString()),
 				CompressionFraming.RAW, TarOptions.SplitType.GNU, StandardCharsets.UTF_8)) {
 			assertArrayEquals(Arrays.copyOf(tar, cut), input.readNBytes(cut));
 			if (scenario.equals("valid") || scenario.equals("between")) {
@@ -555,7 +555,7 @@ class TarSplitCompressionTest {
 		volume.write(gnuControl(corrupt ? "p".repeat(99) + "y" : prefix, 'M', 512, 512));
 		volume.write(tar, cut, tar.length - cut);
 		Files.write(second, volume.toByteArray());
-		try (var input = new TarArchiveInputStream.VolumeInputStream(Arrays.asList(first.toString(), second.toString()),
+		try (var input = new TarSplitInputStream.VolumeInputStream(Arrays.asList(first.toString(), second.toString()),
 				CompressionFraming.RAW, TarOptions.SplitType.GNU, StandardCharsets.UTF_8)) {
 			assertArrayEquals(Arrays.copyOf(tar, cut), input.readNBytes(cut));
 			if (corrupt) {
@@ -643,7 +643,7 @@ class TarSplitCompressionTest {
 		next.write(archive, cut, archive.length - cut);
 		Path second = Files.write(directory.resolve("sample.002"), next.toByteArray());
 
-		try (var input = new TarArchiveInputStream.VolumeInputStream(
+		try (var input = new TarSplitInputStream.VolumeInputStream(
 				Arrays.asList(first.toString(), second.toString()), CompressionFraming.RAW,
 				splitType, StandardCharsets.UTF_8)) {
 			assertArrayEquals(archive, input.readAllBytes());
@@ -701,7 +701,7 @@ class TarSplitCompressionTest {
 		next.write(archive, cut, archive.length - cut);
 		Path second = Files.write(directory.resolve("sample.002"), next.toByteArray());
 
-		try (var input = new TarArchiveInputStream.VolumeInputStream(
+		try (var input = new TarSplitInputStream.VolumeInputStream(
 				Arrays.asList(first.toString(), second.toString()), CompressionFraming.RAW,
 				splitType, StandardCharsets.UTF_8)) {
 			assertArrayEquals(archive, input.readAllBytes());
@@ -761,7 +761,7 @@ class TarSplitCompressionTest {
 		next.write(archive, cut, archive.length - cut);
 		Path second = Files.write(directory.resolve("sample.002"), next.toByteArray());
 
-		try (var input = new TarArchiveInputStream.VolumeInputStream(
+		try (var input = new TarSplitInputStream.VolumeInputStream(
 				Arrays.asList(first.toString(), second.toString()), CompressionFraming.RAW,
 				splitType, StandardCharsets.UTF_8)) {
 			assertArrayEquals(archive, input.readAllBytes());
@@ -843,7 +843,7 @@ class TarSplitCompressionTest {
 		String first = directory.resolve("sample.001").toString();
 		for (String path : new java.util.LinkedHashSet<>(Arrays.asList(first, first.replace('\\', '/')))) {
 			try (LocalDataFile file = new LocalDataFile(path, "r");
-			     TarArchiveInputStream input = new TarArchiveInputStream(file, framing, options(splitFirst), StandardCharsets.UTF_8)) {
+			     TarSplitInputStream input = new TarSplitInputStream(file, framing, options(splitFirst), StandardCharsets.UTF_8)) {
 				assertArrayEquals(expected, input.readNBytes(expected.length + 1), path);
 				assertEquals(-1, input.read(), path);
 			}
@@ -1224,7 +1224,7 @@ class TarSplitCompressionTest {
 		Path second = Files.write(directory.resolve("sample.002"),
 				Arrays.copyOfRange(archive, cut, archive.length));
 
-		try (var input = new TarArchiveInputStream.VolumeInputStream(
+		try (var input = new TarSplitInputStream.VolumeInputStream(
 				List.of(first.toString(), second.toString()), CompressionFraming.RAW,
 				TarOptions.SplitType.PAX, StandardCharsets.UTF_8)) {
 			assertArrayEquals(archive, input.readAllBytes());
@@ -1353,7 +1353,7 @@ class TarSplitCompressionTest {
 		Path second = Files.write(directory.resolve("sample.002"),
 				Arrays.copyOfRange(archive, cut, archive.length));
 
-		try (var input = new TarArchiveInputStream.VolumeInputStream(
+		try (var input = new TarSplitInputStream.VolumeInputStream(
 				List.of(first.toString(), second.toString()), CompressionFraming.RAW,
 				TarOptions.SplitType.PAX, StandardCharsets.UTF_8)) {
 			assertArrayEquals(archive, input.readAllBytes());
@@ -1385,7 +1385,7 @@ class TarSplitCompressionTest {
 		Path second = Files.write(directory.resolve("sample.002"),
 				Arrays.copyOfRange(archive, cut, archive.length));
 
-		try (var input = new TarArchiveInputStream.VolumeInputStream(
+		try (var input = new TarSplitInputStream.VolumeInputStream(
 				List.of(first.toString(), second.toString()), CompressionFraming.RAW,
 				TarOptions.SplitType.PAX, StandardCharsets.UTF_8)) {
 			assertArrayEquals(archive, input.readAllBytes());
@@ -1761,7 +1761,7 @@ class TarSplitCompressionTest {
 		byte[] expected = new byte[12501];
 		for (int index = 0; index < expected.length; index++) expected[index] = (byte) ('A' + index / 512);
 		try (LocalDataFile file = new LocalDataFile(directory.resolve("sample.001").toString(), "r");
-		     TarArchiveInputStream stream = new TarArchiveInputStream(file,
+		     TarSplitInputStream stream = new TarSplitInputStream(file,
 				     gzip ? CompressionFraming.GZIP : CompressionFraming.RAW, options(TarOptions.SplitType.PAX), StandardCharsets.UTF_8);
 		     var entries = new org.apache.commons.compress.archivers.tar.TarArchiveInputStream(stream)) {
 			assertEquals("payload", entries.getNextEntry().getName());
@@ -1883,7 +1883,7 @@ class TarSplitCompressionTest {
 
 	private void assertRejectedAtPaxBoundary() throws Exception {
 		try (LocalDataFile file = new LocalDataFile(directory.resolve("sample.001").toString(), "r");
-		     TarArchiveInputStream stream = new TarArchiveInputStream(file, CompressionFraming.RAW, options(TarOptions.SplitType.PAX), StandardCharsets.UTF_8);
+		     TarSplitInputStream stream = new TarSplitInputStream(file, CompressionFraming.RAW, options(TarOptions.SplitType.PAX), StandardCharsets.UTF_8);
 		     var entries = new org.apache.commons.compress.archivers.tar.TarArchiveInputStream(stream)) {
 			assertEquals("payload", entries.getNextEntry().getName());
 			assertEquals(7680, entries.readNBytes(7680).length);

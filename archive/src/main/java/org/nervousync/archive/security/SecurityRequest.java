@@ -39,6 +39,16 @@ public abstract class SecurityRequest {
 	 */
 	private final String entryPath;
 
+	/**
+	 * <h3 class="en-US">Create a credential request for an archive and entry</h3>
+	 *
+	 * <h3 class="zh-CN">为归档及其条目创建凭据请求</h3>
+	 *
+	 * @param archivePath <span class="en-US">Archive path</span>
+	 *                    <span class="zh-CN">归档路径</span>
+	 * @param entryPath <span class="en-US">Entry path</span>
+	 *                  <span class="zh-CN">归档内的条目路径</span>
+	 */
 	protected SecurityRequest(final String archivePath, final String entryPath) {
 		this.archivePath = Objects.requireNonNull(archivePath, "archivePath");
 		this.entryPath = Objects.requireNonNull(entryPath, "entryPath");

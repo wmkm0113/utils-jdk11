@@ -24,8 +24,20 @@ package org.nervousync.zip.models.central;
  */
 public final class DigitalSignature {
 
+	/**
+	 * <span class="en-US">Signature</span>
+	 * <span class="zh-CN">ZIP 记录签名</span>
+	 */
 	private int signature;
+	/**
+	 * <span class="en-US">Data length in bytes</span>
+	 * <span class="zh-CN">数据长度（字节）</span>
+	 */
 	private int dataSize;
+	/**
+	 * <span class="en-US">Signature data</span>
+	 * <span class="zh-CN">数字签名数据</span>
+	 */
 	private String signatureData;
 
 	/**

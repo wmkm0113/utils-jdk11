@@ -174,8 +174,21 @@ public final class TarOptions {
 	 * @return <span class="en-US">A new builder.</span>
 	 *         <span class="zh-CN">新的构建器。</span>
 	 */
+	@Nonnull
 	public static Builder newBuilder() {
-		return new Builder(null);
+		return newBuilder(null);
+	}
+
+	/**
+	 * <h3 class="en-US">Create a builder for a single uncompressed TAR by default.</h3>
+	 * <h3 class="zh-CN">创建选项构建器，默认使用单卷、无压缩 TAR。</h3>
+	 *
+	 * @return <span class="en-US">A new builder.</span>
+	 *         <span class="zh-CN">新的构建器。</span>
+	 */
+	@Nonnull
+	public static Builder newBuilder(final TarOptions options) {
+		return new Builder(options);
 	}
 
 	/**

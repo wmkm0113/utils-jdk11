@@ -25,5 +25,19 @@ package org.nervousync.archive.enumerations;
  * @version $Revision: 1.0.0 $ $Date: Oct 26, 2026 09:37:28 $
  */
 public enum VerificationMode {
-	NONE, STRUCTURE, FULL
+	/**
+	 * <span class="en-US">Disable verification</span>
+	 * <span class="zh-CN">禁用校验</span>
+	 */
+	NONE,
+	/**
+	 * <span class="en-US">Structure</span>
+	 * <span class="zh-CN">校验归档结构</span>
+	 */
+	STRUCTURE,
+	/**
+	 * <span class="en-US">Verify the archive structure and payload</span>
+	 * <span class="zh-CN">校验归档结构和正文</span>
+	 */
+	FULL
 }

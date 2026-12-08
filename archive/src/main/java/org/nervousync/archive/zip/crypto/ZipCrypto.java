@@ -140,6 +140,20 @@ public final class ZipCrypto {
 		}
 	}
 
+	/**
+	 * <h3 class="en-US">Parse a size-limited Strong Encryption decryption header</h3>
+	 *
+	 * <h3 class="zh-CN">在长度限制内解析 Strong Encryption 解密头</h3>
+	 *
+	 * @param inputStream <span class="en-US">Input stream</span>
+	 *                    <span class="zh-CN">输入数据流</span>
+	 * @param maxHeaderBytes <span class="en-US">Max header bytes</span>
+	 *                       <span class="zh-CN">允许读取的最大头部字节数</span>
+	 * @return <span class="en-US">Parsed Strong Encryption header</span>
+	 *         <span class="zh-CN">解析后的强加密解密头</span>
+	 * @throws IOException <span class="en-US">If the operation cannot complete on the underlying archive or stream</span>
+	 *                     <span class="zh-CN">无法在底层归档或数据流上完成操作时抛出</span>
+	 */
 	public static StrongDecryptionHeader readStrongDecryptionHeader(final DataInputStream inputStream,
 	                                                                final long maxHeaderBytes) throws IOException {
 		int ivLength = Short.toUnsignedInt(Short.reverseBytes(inputStream.readShort()));

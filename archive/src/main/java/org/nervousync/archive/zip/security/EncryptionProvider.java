@@ -117,7 +117,7 @@ public interface EncryptionProvider {
 			Arrays.fill(paddedRandomData, randomData.length, paddedRandomData.length, (byte) this.blockSize());
 			CryptoAdaptor encryptor = this.encryptor(masterSessionKey, ivData);
 			byte[] encrypted = encryptor.finish(paddedRandomData);
-			if (encrypted == null || encrypted.length != paddedRandomData.length) {
+			if (encrypted.length != paddedRandomData.length) {
 				RawUtils.clear(encrypted);
 				throw new ArchiveException(0x0000001A001FL);
 			}
@@ -171,7 +171,7 @@ public interface EncryptionProvider {
 
 			decryptedData = decryptor.finish(encryptedRandomData);
 
-			if (decryptedData == null || decryptedData.length == 0 || decryptedData.length % this.blockSize() != 0) {
+			if (decryptedData.length == 0 || decryptedData.length % this.blockSize() != 0) {
 				throw new ArchiveException(0x0000001A001FL);
 			}
 
@@ -264,6 +264,20 @@ public interface EncryptionProvider {
 				&& ((flags & ZipGlobals.ZIP64_HEADER_ENC_FLAGS_NON_OAEP) == 0 || (mode & 2) != 0);
 	}
 
+	/**
+	 * <h3 class="en-US">Derive the requested number of key bytes</h3>
+	 *
+	 * <h3 class="zh-CN">派生指定字节数的密钥</h3>
+	 *
+	 * @param material <span class="en-US">Material</span>
+	 *                 <span class="zh-CN">密钥派生材料</span>
+	 * @param keyLengthBytes <span class="en-US">Key length bytes</span>
+	 *                       <span class="zh-CN">目标密钥长度（字节）</span>
+	 * @return <span class="en-US">Derived key material</span>
+	 *         <span class="zh-CN">派生出的密钥字节</span>
+	 * @throws CryptoException <span class="en-US">If the cryptographic parameters or cipher operation are invalid</span>
+	 *                         <span class="zh-CN">密码参数无效或密码运算失败时抛出</span>
+	 */
 	static byte[] deriveKeyBytes(final byte[] material, int keyLengthBytes) throws CryptoException {
 		Objects.requireNonNull(material, "material");
 		if (keyLengthBytes <= 0 || keyLengthBytes > 40) {

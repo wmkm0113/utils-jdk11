@@ -25,5 +25,34 @@ package org.nervousync.archive.enumerations;
  * @version $Revision: 1.0.0 $ $Date: Oct 26, 2026 09:37:28 $
  */
 public enum CompressionAlgorithm {
-	STORE, DEFLATE, DEFLATE64, BZIP2, LZMA1, LZMA2
+	/**
+	 * <span class="en-US">Store the payload without compression</span>
+	 * <span class="zh-CN">原样存储条目数据</span>
+	 */
+	STORE,
+	/**
+	 * <span class="en-US">DEFLATE compression</span>
+	 * <span class="zh-CN">DEFLATE 压缩</span>
+	 */
+	DEFLATE,
+	/**
+	 * <span class="en-US">Deflate64 compression</span>
+	 * <span class="zh-CN">Deflate64 压缩</span>
+	 */
+	DEFLATE64,
+	/**
+	 * <span class="en-US">BZIP2</span>
+	 * <span class="zh-CN">BZip2 压缩</span>
+	 */
+	BZIP2,
+	/**
+	 * <span class="en-US">LZMA1 compression</span>
+	 * <span class="zh-CN">LZMA1 压缩</span>
+	 */
+	LZMA1,
+	/**
+	 * <span class="en-US">LZMA2 compression</span>
+	 * <span class="zh-CN">LZMA2 压缩</span>
+	 */
+	LZMA2
 }

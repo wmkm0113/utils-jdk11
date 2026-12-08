@@ -28,8 +28,20 @@ import org.nervousync.commons.zip.ZipGlobals;
  */
 public enum StrongAccessMode {
 
+	/**
+	 * <span class="en-US">Password</span>
+	 * <span class="zh-CN">使用密码访问</span>
+	 */
 	PASSWORD(1),
+	/**
+	 * <span class="en-US">Certificate</span>
+	 * <span class="zh-CN">使用证书访问</span>
+	 */
 	CERTIFICATE(2),
+	/**
+	 * <span class="en-US">Both</span>
+	 * <span class="zh-CN">支持密码和证书访问</span>
+	 */
 	BOTH(3);
 
 	/**

@@ -136,8 +136,8 @@ public final class LZMAOutputStream extends OutputStream {
 	private IOException failure;
 
 	/**
-	 * <h4 class="en-US">Write ZIP LZMA properties and an EOS-terminated LZMA1 stream.</h4>
-	 * <h4 class="zh-CN">写入 ZIP LZMA 属性及以 EOS 结束的 LZMA1 数据流。</h4>
+	 * <h3 class="en-US">Write ZIP LZMA properties and an EOS-terminated LZMA1 stream.</h3>
+	 * <h3 class="zh-CN">写入 ZIP LZMA 属性及以 EOS 结束的 LZMA1 数据流。</h3>
 	 *
 	 * <p class="en-US">The container must set the LZMA EOS flag and store its own CRC and sizes. This stream owns the delegate after successful construction; a constructor failure leaves it with the caller.</p>
 	 * <p class="zh-CN">容器必须设置 LZMA EOS 标志并保存自身 CRC 和大小。构造成功后本流负责关闭底层流；构造失败时仍由调用方负责。</p>
@@ -156,8 +156,8 @@ public final class LZMAOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <h4 class="en-US">Configure matching limits and write the selected framing header.</h4>
-	 * <h4 class="zh-CN">设置匹配限制并写入所选封装头。</h4>
+	 * <h3 class="en-US">Configure matching limits and write the selected framing header.</h3>
+	 * <h3 class="zh-CN">设置匹配限制并写入所选封装头。</h3>
 	 *
 	 * <p class="en-US">ZIP writes compatibility version bytes 9/4 and a five-byte property count. Property 93 packs lc=3, lp=0, pb=2; Alone appends eight FF bytes for unknown size. No native SDK is invoked.</p>
 	 * <p class="zh-CN">ZIP 写入兼容版本字节 9/4 和五字节属性长度。属性 93 打包 lc=3、lp=0、pb=2；Alone 另写八个 FF 表示未知大小。实现不调用原生 SDK。</p>
@@ -180,8 +180,8 @@ public final class LZMAOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <h4 class="en-US">Initialize an encoder with an explicit bounded dictionary.</h4>
-	 * <h4 class="zh-CN">使用显式的有界字典初始化编码器。</h4>
+	 * <h3 class="en-US">Initialize an encoder with an explicit bounded dictionary.</h3>
+	 * <h3 class="zh-CN">使用显式的有界字典初始化编码器。</h3>
 	 *
 	 * <p class="en-US">The ordinary LZMA1 constructor derives dictionary size from level. The LZMA2 chunk factory instead fixes 64 KiB and disables EOS; raw construction writes no framing header.</p>
 	 * <p class="zh-CN">普通 LZMA1 构造方法按等级选择字典；LZMA2 分块工厂固定使用 64 KiB 并禁用 EOS；原始流构造不写封装头。</p>
@@ -231,8 +231,8 @@ public final class LZMAOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <h4 class="en-US">Create an encoder without any properties or container header.</h4>
-	 * <h4 class="zh-CN">创建不写属性及容器头的编码器。</h4>
+	 * <h3 class="en-US">Create an encoder without any properties or container header.</h3>
+	 * <h3 class="zh-CN">创建不写属性及容器头的编码器。</h3>
 	 *
 	 * <p class="en-US">The caller must save property byte 93 and dictionary size 1 &lt;&lt; (16 + min(level, 7)) for the raw decoder.</p>
 	 * <p class="zh-CN">调用方必须为原始解码器另存属性字节 93 与字典大小 1 &lt;&lt; (16 + min(level, 7))。</p>
@@ -255,8 +255,8 @@ public final class LZMAOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <h4 class="en-US">Write an unknown-size 13-byte LZMA-Alone header followed by LZMA1 and EOS.</h4>
-	 * <h4 class="zh-CN">写入未知大小的 13 字节 LZMA-Alone 头，随后输出 LZMA1 和 EOS。</h4>
+	 * <h3 class="en-US">Write an unknown-size 13-byte LZMA-Alone header followed by LZMA1 and EOS.</h3>
+	 * <h3 class="zh-CN">写入未知大小的 13 字节 LZMA-Alone 头，随后输出 LZMA1 和 EOS。</h3>
 	 *
 	 * @param output <span class="en-US">Original destination stream.</span>
 	 *               <span class="zh-CN">原始目标输出流。</span>
@@ -274,8 +274,8 @@ public final class LZMAOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <h4 class="en-US">Reject writes after finish, closure or an earlier output failure.</h4>
-	 * <h4 class="zh-CN">拒绝完成、关闭或首次输出失败后的写入。</h4>
+	 * <h3 class="en-US">Reject writes after finish, closure or an earlier output failure.</h3>
+	 * <h3 class="zh-CN">拒绝完成、关闭或首次输出失败后的写入。</h3>
 	 *
 	 * @throws IOException <span class="en-US">The output is no longer writable.</span>
 	 *                     <span class="zh-CN">输出已不可写。</span>
@@ -290,8 +290,8 @@ public final class LZMAOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <h4 class="en-US">Write one uncompressed source byte.</h4>
-	 * <h4 class="zh-CN">写入一个未压缩源字节。</h4>
+	 * <h3 class="en-US">Write one uncompressed source byte.</h3>
+	 * <h3 class="zh-CN">写入一个未压缩源字节。</h3>
 	 * @param value <span class="en-US">Only the lowest eight bits are encoded.</span>
 	 * <span class="zh-CN">仅编码最低八位。</span>
 	 * @throws IOException <span class="en-US">The encoder is no longer writable or output fails.</span>
@@ -306,8 +306,8 @@ public final class LZMAOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <h4 class="en-US">Buffer and encode uncompressed source bytes.</h4>
-	 * <h4 class="zh-CN">缓冲并编码未压缩源字节。</h4>
+	 * <h3 class="en-US">Buffer and encode uncompressed source bytes.</h3>
+	 * <h3 class="zh-CN">缓冲并编码未压缩源字节。</h3>
 	 *
 	 * <p class="en-US">Keep sufficient lookahead for greedy matching. Retain the first IOException so partially updated encoding state cannot be retried.</p>
 	 * <p class="zh-CN">为贪心匹配保留足够的前瞻数据；保存首次 IOException，避免重试已经部分变化的编码状态。</p>
@@ -344,8 +344,8 @@ public final class LZMAOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <h4 class="en-US">Hash the next three staged bytes to a 16-bit candidate slot.</h4>
-	 * <h4 class="zh-CN">将接下来的三个暂存字节哈希为 16 位候选槽。</h4>
+	 * <h3 class="en-US">Hash the next three staged bytes to a 16-bit candidate slot.</h3>
+	 * <h3 class="zh-CN">将接下来的三个暂存字节哈希为 16 位候选槽。</h3>
 	 *
 	 * @param offset <span class="en-US">Index with at least three available bytes.</span>
 	 *               <span class="zh-CN">至少还有三个可用字节的下标。</span>
@@ -359,8 +359,8 @@ public final class LZMAOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <h4 class="en-US">Read one byte at a positive backward offset in the circular dictionary.</h4>
-	 * <h4 class="zh-CN">按正向回溯偏移读取循环字典中的一个字节。</h4>
+	 * <h3 class="en-US">Read one byte at a positive backward offset in the circular dictionary.</h3>
+	 * <h3 class="zh-CN">按正向回溯偏移读取循环字典中的一个字节。</h3>
 	 *
 	 * @param distance <span class="en-US">Actual backward offset, not the zero-based wire distance; validated by matching logic.</span>
 	 *                 <span class="zh-CN">实际回溯偏移，并非线格式的零基距离，由匹配逻辑验证。</span>
@@ -376,8 +376,8 @@ public final class LZMAOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <h4 class="en-US">Encode a literal using previous-byte and optional match-byte context.</h4>
-	 * <h4 class="zh-CN">结合前一字节及可选匹配字节上下文编码字面量。</h4>
+	 * <h3 class="en-US">Encode a literal using previous-byte and optional match-byte context.</h3>
+	 * <h3 class="zh-CN">结合前一字节及可选匹配字节上下文编码字面量。</h3>
 	 *
 	 * <p class="en-US">After a match, matching high bits use the matched-literal branch. The first differing bit switches all remaining bits back to the ordinary literal tree.</p>
 	 * <p class="zh-CN">匹配之后，相同的高位使用匹配字面量分支；遇到首个不同位后，剩余位改用普通字面量树。</p>
@@ -406,8 +406,8 @@ public final class LZMAOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <h4 class="en-US">Encode an ordinary match or the reserved EOS match.</h4>
-	 * <h4 class="zh-CN">编码普通匹配或保留的 EOS 匹配。</h4>
+	 * <h3 class="en-US">Encode an ordinary match or the reserved EOS match.</h3>
+	 * <h3 class="zh-CN">编码普通匹配或保留的 EOS 匹配。</h3>
 	 *
 	 * <p class="en-US">Distance slots encode the leading bits. Smaller suffixes use reverse probability trees; large suffixes combine direct bits with four modeled alignment bits.</p>
 	 * <p class="zh-CN">距离槽表示高位。小距离后缀使用逆序概率树；大距离后缀由直接位与四个建模对齐位组合。</p>
@@ -448,8 +448,8 @@ public final class LZMAOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <h4 class="en-US">Greedily encode staged input and retain any necessary lookahead.</h4>
-	 * <h4 class="zh-CN">以贪心策略编码暂存输入，并保留所需前瞻。</h4>
+	 * <h3 class="en-US">Greedily encode staged input and retain any necessary lookahead.</h3>
+	 * <h3 class="zh-CN">以贪心策略编码暂存输入，并保留所需前瞻。</h3>
 	 *
 	 * <p class="en-US">Only the latest hash candidate is tested. A match of at least three bytes is emitted; otherwise one literal is used. Dictionary and hash history advance for every consumed byte.</p>
 	 * <p class="zh-CN">只检查最新哈希候选。至少匹配三个字节才输出匹配，否则输出一个字面量。每消费一个字节都推进字典及哈希历史。</p>
@@ -506,8 +506,8 @@ public final class LZMAOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <h4 class="en-US">Finish staged input, optional EOS and range data while leaving the parent open.</h4>
-	 * <h4 class="zh-CN">完成暂存输入、可选 EOS 及区间数据，保留原始流。</h4>
+	 * <h3 class="en-US">Finish staged input, optional EOS and range data while leaving the parent open.</h3>
+	 * <h3 class="zh-CN">完成暂存输入、可选 EOS 及区间数据，保留原始流。</h3>
 	 *
 	 * <p class="en-US">Repeated successful calls add no output. A failure is retained; callers must not use a partial result as a complete stream.</p>
 	 * <p class="zh-CN">成功后重复调用不增加输出。失败会保存，调用方不能将部分结果当作完整数据流。</p>
@@ -539,8 +539,8 @@ public final class LZMAOutputStream extends OutputStream {
 		}
 	}
 	/**
-	 * <h4 class="en-US">Flush encoded output without finishing the LZMA1 stream.</h4>
-	 * <h4 class="zh-CN">刷新已编码输出，不结束 LZMA1 数据流。</h4>
+	 * <h3 class="en-US">Flush encoded output without finishing the LZMA1 stream.</h3>
+	 * <h3 class="zh-CN">刷新已编码输出，不结束 LZMA1 数据流。</h3>
 	 *
 	 * <p class="en-US">Pending match lookahead may remain buffered; unlike LZMA2 flush,
 	 * this operation does not complete an independently decodable chunk.</p>
@@ -565,8 +565,8 @@ public final class LZMAOutputStream extends OutputStream {
 		}
 	}
 	/**
-	 * <h4 class="en-US">Finish when possible and close the original destination once.</h4>
-	 * <h4 class="zh-CN">在可行时完成编码，并只关闭一次原始目标流。</h4>
+	 * <h3 class="en-US">Finish when possible and close the original destination once.</h3>
+	 * <h3 class="zh-CN">在可行时完成编码，并只关闭一次原始目标流。</h3>
 	 *
 	 * <p class="en-US">A retained output failure prevents further encoding. When this call
 	 * encounters both finish and close failures, suppress the latter on the former.
@@ -606,8 +606,8 @@ public final class LZMAOutputStream extends OutputStream {
 	}
 
 	/**
-	 * <h4 class="en-US">Create an independent raw encoder for one LZMA2 chunk.</h4>
-	 * <h4 class="zh-CN">创建单个 LZMA2 分块使用的独立原始编码器。</h4>
+	 * <h3 class="en-US">Create an independent raw encoder for one LZMA2 chunk.</h3>
+	 * <h3 class="zh-CN">创建单个 LZMA2 分块使用的独立原始编码器。</h3>
 	 *
 	 * <p class="en-US">The caller supplies a bounded trial destination. Do not use the ordinary raw factory here: its dictionary varies with level and its EOS policy differs.</p>
 	 * <p class="zh-CN">调用方提供有界试压缩目标；这里使用专用工厂，以固定字典并明确禁用 EOS。</p>

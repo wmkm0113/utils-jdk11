@@ -36,11 +36,13 @@ import org.nervousync.commons.Globals;
 @XmlRootElement(name = "proxy_config", namespace = "https://nervousync.org/schemas/config")
 @XmlAccessorType(XmlAccessType.NONE)
 public final class ProxyConfig implements Serializable {
+
 	/**
 	 * <span class="en-US">Serial version UID</span>
 	 * <span class="zh-CN">序列化UID</span>
 	 */
 	private static final long serialVersionUID = -5386443812775715018L;
+
 	/**
 	 * <span class="en-US">Enumeration value of proxy type</span>
 	 * <span class="zh-CN">代理服务器类型枚举值</span>

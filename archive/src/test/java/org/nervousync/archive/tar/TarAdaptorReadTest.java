@@ -17,6 +17,7 @@
 
 package org.nervousync.archive.tar;
 
+import jakarta.annotation.Nonnull;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
 import org.apache.commons.compress.archivers.tar.TarUtils;
@@ -32,14 +33,9 @@ import org.nervousync.archive.core.ResourceReader;
 import org.nervousync.archive.ArchiveEntry;
 import org.nervousync.archive.ArchiveFile;
 import org.nervousync.archive.data.LocalDataFile;
-import org.nervousync.archive.enumerations.CompressionFraming;
-import org.nervousync.archive.enumerations.EntryType;
-import org.nervousync.archive.enumerations.OverrideMode;
-import org.nervousync.archive.enumerations.UnsafePolicy;
+import org.nervousync.archive.enumerations.*;
 import org.nervousync.archive.options.ArchiveOptions;
 import org.nervousync.archive.options.ExtractOptions;
-import org.nervousync.archive.tar.TarAdaptor;
-import org.nervousync.archive.tar.TarOptions;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -69,7 +65,7 @@ class TarAdaptorReadTest {
 
 	@ParameterizedTest
 	@EnumSource(value = CompressionFraming.class, names = {"RAW", "GZIP", "BZIP2_STREAM", "XZ"})
-	void readsIndependentBoundedStreams(CompressionFraming framing) throws Exception {
+	void readsIndependentBoundedStreams(@Nonnull CompressionFraming framing) throws Exception {
 		Path archive = directory.resolve("sample");
 		byte[] content = new byte[513];
 		new Random(17).nextBytes(content);
@@ -80,7 +76,7 @@ class TarAdaptorReadTest {
 			writeEntry(output, "nested/last", new byte[]{41, 42});
 		}
 		try (LocalDataFile source = new LocalDataFile(archive.toString(), "r");
-		     TarAdaptor adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), framing);
+		     TarAdaptor adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(framing));
 		     ResourceReader lastReader = adaptor.openReader(adaptor.entry("nested/last").orElseThrow()).orElseThrow();
 		     InputStream last = lastReader.openStream()) {
 			assertEquals(41, last.read());
@@ -108,7 +104,7 @@ class TarAdaptorReadTest {
 		Path file = writeFixture("v7", compressed, framing);
 		try (var source = new LocalDataFile(file.toString(), "r");
 		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().strict(true).build(),
-				     TarOptions.newBuilder().build(), framing)) {
+				     TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(framing))) {
 			var tree = adaptor.entry("tree/").orElseThrow();
 			assertEquals(EntryType.DIRECTORY, tree.getEntryType());
 			assertTrue(adaptor.openReader(tree).isEmpty());
@@ -138,7 +134,7 @@ class TarAdaptorReadTest {
 		Path extracted = directory.resolve("directory-capacity-out");
 		try (var source = new LocalDataFile(archive.toString(), "r");
 		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().strict(true).build(),
-				     TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+				     TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 			var folder = adaptor.entry("folder/").orElseThrow();
 			assertEquals(EntryType.DIRECTORY, folder.getEntryType());
 			assertEquals(0, folder.getUncompressedSize());
@@ -163,7 +159,7 @@ class TarAdaptorReadTest {
 		try (var source = new LocalDataFile(archive.toString(), "r")) {
 			assertThrows(IOException.class, () -> {
 				try (var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(),
-						TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+						TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 					adaptor.entry("folder/");
 				}
 			});
@@ -185,7 +181,7 @@ class TarAdaptorReadTest {
 		}
 		try (var source = new LocalDataFile(file.toString(), "r");
 		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().strict(true).build(),
-				     TarOptions.newBuilder().build(), framing)) {
+				     TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(framing))) {
 			assertEquals(Instant.ofEpochSecond(-123_456_789L), adaptor.entry("early").orElseThrow().getLastModified());
 			assertEquals(Instant.ofEpochSecond(1L << 33), adaptor.entry("late").orElseThrow().getLastModified());
 			assertContents(adaptor, "early", "first".getBytes(StandardCharsets.US_ASCII));
@@ -211,7 +207,7 @@ class TarAdaptorReadTest {
 		Path output = directory.resolve("out");
 		try (var source = new LocalDataFile(archive.toString(), "r");
 		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().strict(true).build(),
-				     TarOptions.newBuilder().build(), framing)) {
+				     TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(framing))) {
 			var entry = adaptor.entry("recorded").orElseThrow();
 			assertEquals(recorded, entry.getLastAccessTime());
 			assertEquals(Instant.parse("2001-01-01T00:00:00Z"), entry.getLastModified());
@@ -263,12 +259,12 @@ class TarAdaptorReadTest {
 		var options = ArchiveOptions.newBuilder().strict(true).charset(StandardCharsets.ISO_8859_1).build();
 		try (var source = new LocalDataFile(path.toString(), "r")) {
 			if (accepted) {
-				try (var adaptor = new TarAdaptor(source, options, TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+				try (var adaptor = new TarAdaptor(source, options, TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 					assertContents(adaptor, name, body);
 				}
 			} else {
 				assertThrows(IOException.class, () -> {
-					try (var adaptor = new TarAdaptor(source, options, TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+					try (var adaptor = new TarAdaptor(source, options, TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 						adaptor.entry(name);
 					}
 				});
@@ -303,7 +299,7 @@ class TarAdaptorReadTest {
 		Files.write(archive, bytes);
 		try (LocalDataFile source = new LocalDataFile(archive.toString(), "r")) {
 			ArchiveOptions options = ArchiveOptions.newBuilder().strict(true).build();
-			assertThrows(IOException.class, () -> new TarAdaptor(source, options, TarOptions.newBuilder().build(), CompressionFraming.RAW));
+			assertThrows(IOException.class, () -> new TarAdaptor(source, options, TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW)));
 		}
 	}
 
@@ -314,7 +310,7 @@ class TarAdaptorReadTest {
 			writeEntry(output, "payload", new byte[]{41, 42});
 		}
 		try (LocalDataFile source = new LocalDataFile(archive.toString(), "r");
-		     TarAdaptor adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+		     TarAdaptor adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 			var absent = ArchiveEntry.newBuilder().entryPath("absent").uncompressedSize(0).build();
 			assertTrue(adaptor.openReader(absent).isEmpty());
 			var shorter = ArchiveEntry.newBuilder().entryPath("payload").uncompressedSize(1).build();
@@ -343,7 +339,7 @@ class TarAdaptorReadTest {
 			writeEntry(output, "tail", new byte[]{91});
 		}
 		try (LocalDataFile source = new LocalDataFile(archive.toString(), "r");
-		     TarAdaptor adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), CompressionFraming.GZIP)) {
+		     TarAdaptor adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.GZIP))) {
 			assertContents(adaptor, name, payload);
 			var link = adaptor.entry(name + "-link").orElseThrow();
 			assertEquals(target, link.getLinkTarget());
@@ -370,7 +366,9 @@ class TarAdaptorReadTest {
 			output.write(new byte[1024]);
 		}
 		try (var source = new LocalDataFile(archive.toString(), "r");
-		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), framing)) {
+		     var adaptor =
+				     new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(),
+						     org.nervousync.archive.tar.TarUtils.descriptor(framing))) {
 			var local = adaptor.entry("override").orElseThrow();
 			assertEquals(Instant.ofEpochSecond(-1, 750_000_000), local.getLastAccessTime());
 			assertEquals(Instant.ofEpochSecond(0, 123_456_789), local.getCreationTime());
@@ -401,7 +399,7 @@ class TarAdaptorReadTest {
 		try (var source = new LocalDataFile(archive.toString(), "r")) {
 			assertThrows(IOException.class, () -> {
 				try (var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(),
-						TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+						TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 					adaptor.entry("item");
 				}
 			});
@@ -412,7 +410,8 @@ class TarAdaptorReadTest {
 	@EnumSource(value = CompressionFraming.class, names = {"RAW", "GZIP"})
 	void appliesLocalPaxAccessTimeToOldGnuMembers(CompressionFraming framing) throws Exception {
 		Path archive = directory.resolve("mixed-times");
-		try (var raw = Files.newOutputStream(archive); var output = encode(raw, framing)) {
+		try (var raw = Files.newOutputStream(archive);
+		     var output = encode(raw, framing)) {
 			writeOldGnuMemberWithAccessTime(output, "base", 12);
 			writeTimeHeader(output, 'g', "12 atime=34\n");
 			writeTimeHeader(output, 'x', "14 atime=56.5\n");
@@ -424,7 +423,7 @@ class TarAdaptorReadTest {
 		}
 		try (var source = new LocalDataFile(archive.toString(), "r");
 		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().strict(true).build(),
-				     TarOptions.newBuilder().build(), framing)) {
+				     TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(framing))) {
 			assertEquals(Instant.ofEpochSecond(12), adaptor.entry("base").orElseThrow().getLastAccessTime());
 			assertEquals(Instant.ofEpochSecond(56, 500_000_000), adaptor.entry("override").orElseThrow().getLastAccessTime());
 			assertEquals(Instant.ofEpochSecond(34), adaptor.entry("inherited").orElseThrow().getLastAccessTime());
@@ -461,7 +460,7 @@ class TarAdaptorReadTest {
 		}
 		try (var source = new LocalDataFile(archive.toString(), "r");
 		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().strict(true).build(),
-				     TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+				     TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 			assertEquals(Instant.ofEpochSecond(seconds, nanos), adaptor.entry("member").orElseThrow().getLastModified());
 		}
 	}
@@ -470,7 +469,8 @@ class TarAdaptorReadTest {
 	@EnumSource(value = CompressionFraming.class, names = {"RAW", "GZIP"})
 	void comparesFlooredPaxTimeDuringNewerExtraction(CompressionFraming framing) throws Exception {
 		Path archive = directory.resolve("newer.tar");
-		try (var raw = Files.newOutputStream(archive); var output = encode(raw, framing)) {
+		try (var raw = Files.newOutputStream(archive);
+		     var output = encode(raw, framing)) {
 			writeTimeHeader(output, 'g', "23 mtime=-1.9999999999\n");
 			rawMember(output, "equal", '0', new byte[]{1}, 1);
 			rawMember(output, "older", '0', new byte[]{2}, 1);
@@ -511,7 +511,7 @@ class TarAdaptorReadTest {
 		try (var source = new LocalDataFile(archive.toString(), "r")) {
 			assertThrows(IOException.class, () -> {
 				try (var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().strict(true).build(),
-						TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+						TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 					adaptor.entry("member");
 				}
 			});
@@ -537,7 +537,7 @@ class TarAdaptorReadTest {
 			output.write(new byte[1024]);
 		}
 		try (LocalDataFile source = new LocalDataFile(archive.toString(), "r");
-		     TarAdaptor adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+		     TarAdaptor adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 			assertContents(adaptor, "first", payload);
 			assertContents(adaptor, "tail", new byte[]{17});
 			assertTrue(adaptor.entry("Global").isEmpty() && adaptor.entry("Local").isEmpty());
@@ -559,7 +559,7 @@ class TarAdaptorReadTest {
 		Path root = Files.createDirectory(directory.resolve("out"));
 		try (var source = new LocalDataFile(archive.toString(), "r");
 		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(),
-				     TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+				     TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 			adaptor.extract(root, ExtractOptions.newBuilder().preserveLastModified(preserve).build());
 		}
 
@@ -608,7 +608,7 @@ class TarAdaptorReadTest {
 		try (LocalDataFile source = new LocalDataFile(archive.toString(), "r")) {
 			assertThrows(IOException.class,
 					() -> new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(),
-							CompressionFraming.RAW));
+							org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW)));
 		}
 	}
 
@@ -631,7 +631,7 @@ class TarAdaptorReadTest {
 		}
 		Path destination = directory.resolve("chosen/renamed.bin");
 		try (var source = new LocalDataFile(archive.toString(), "r");
-		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), framing);
+		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(framing));
 		     var reader = adaptor.openReader(adaptor.entry("stored/name").orElseThrow()).orElseThrow()) {
 			reader.extract(destination, ExtractOptions.newBuilder().preservePermissions(true).build());
 			assertArrayEquals(content, Files.readAllBytes(destination));
@@ -658,7 +658,7 @@ class TarAdaptorReadTest {
 		Files.setLastModifiedTime(target, FileTime.from(mode.endsWith("equal") ? modified :
 				mode.endsWith("old") ? modified.minusSeconds(1) : modified.plusSeconds(1)));
 		try (var source = new LocalDataFile(archive.toString(), "r");
-		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), CompressionFraming.RAW);
+		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW));
 		     var reader = adaptor.openReader(adaptor.entry("member").orElseThrow()).orElseThrow()) {
 			assertEquals(modified, adaptor.entry("member").orElseThrow().getLastModified());
 			reader.extract(target, ExtractOptions.newBuilder().overrideMode(OverrideMode.valueOf(mode.split("-")[0])).build());
@@ -678,7 +678,7 @@ class TarAdaptorReadTest {
 		long emptyBodyOffset = 3L * 512;
 		try (var source = new LocalDataFile(archive.toString(), "r");
 		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(),
-				     TarOptions.newBuilder().build(), CompressionFraming.RAW);
+				     TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW));
 		     var reader = adaptor.openReader(adaptor.entry("empty").orElseThrow()).orElseThrow()) {
 			try (var channel = java.nio.channels.FileChannel.open(archive, java.nio.file.StandardOpenOption.WRITE)) {
 				channel.truncate(emptyBodyOffset - missingBytes);
@@ -708,12 +708,12 @@ class TarAdaptorReadTest {
 		var tar = TarOptions.newBuilder().build();
 		try (var source = new LocalDataFile(archive.toString(), "r")) {
 			if (fileLength == 1536) {
-				try (var adaptor = new TarAdaptor(source, options, tar, CompressionFraming.RAW)) {
+				try (var adaptor = new TarAdaptor(source, options, tar, org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 					assertContents(adaptor, "item", payload);
 				}
 			} else {
 				assertThrows(java.io.EOFException.class,
-						() -> new TarAdaptor(source, options, tar, CompressionFraming.RAW));
+						() -> new TarAdaptor(source, options, tar, org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW)));
 			}
 		}
 	}
@@ -726,7 +726,7 @@ class TarAdaptorReadTest {
 		}
 		Path target = Files.write(directory.resolve("target"), new byte[]{3});
 		try (var source = new LocalDataFile(archive.toString(), "r");
-		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), CompressionFraming.RAW);
+		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW));
 		     var reader = adaptor.openReader(adaptor.entry("member").orElseThrow()).orElseThrow()) {
 			try (var channel = java.nio.channels.FileChannel.open(archive, java.nio.file.StandardOpenOption.WRITE)) {
 				channel.truncate(513);
@@ -746,7 +746,8 @@ class TarAdaptorReadTest {
 		Instant modified = Instant.ofEpochSecond(1_600_000_000L);
 		byte[] content = new byte[513];
 		new Random(83).nextBytes(content);
-		try (var raw = Files.newOutputStream(archive); var tar = new TarArchiveOutputStream(encode(raw, framing))) {
+		try (var raw = Files.newOutputStream(archive);
+		     var tar = new TarArchiveOutputStream(encode(raw, framing))) {
 			writeEntry(tar, "kept", new byte[1025]);
 			writeEntry(tar, "./nested/file", content);
 			var folder = new TarArchiveEntry("nested/");
@@ -759,8 +760,9 @@ class TarAdaptorReadTest {
 		}
 		Path root = Files.createDirectory(directory.resolve("out"));
 		Files.write(root.resolve("kept"), new byte[]{7});
-		try (var source = new LocalDataFile(archive.toString(), "r"); var adaptor = new TarAdaptor(source,
-				ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), framing)) {
+		try (var source = new LocalDataFile(archive.toString(), "r");
+		     var adaptor = new TarAdaptor(source,
+				ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(framing))) {
 			adaptor.extract(root, ExtractOptions.newBuilder().overrideMode(OverrideMode.NEVER).build());
 		}
 		assertArrayEquals(content, Files.readAllBytes(root.resolve("nested/file")));
@@ -783,8 +785,9 @@ class TarAdaptorReadTest {
 			writeEntry(tar, "tail", new byte[]{8});
 		}
 		Path root = directory.resolve("out");
-		try (var source = new LocalDataFile(archive.toString(), "r"); var adaptor = new TarAdaptor(source,
-				ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+		try (var source = new LocalDataFile(archive.toString(), "r");
+		     var adaptor = new TarAdaptor(source,
+				ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 			var options = ExtractOptions.newBuilder().unsafePolicy(skip ? UnsafePolicy.SKIP : UnsafePolicy.REJECT)
 					.continueOnError(true).build();
 			if (skip) {
@@ -801,7 +804,8 @@ class TarAdaptorReadTest {
 	@EnumSource(value = CompressionFraming.class, names = {"RAW", "GZIP", "BZIP2_STREAM", "XZ"})
 	void extractsForwardAndChainedHardLinks(CompressionFraming framing) throws Exception {
 		Path archive = directory.resolve("links");
-		try (var raw = Files.newOutputStream(archive); var tar = new TarArchiveOutputStream(encode(raw, framing))) {
+		try (var raw = Files.newOutputStream(archive);
+		     var tar = new TarArchiveOutputStream(encode(raw, framing))) {
 			writeHardLink(tar, "nested/first", "second");
 			writeHardLink(tar, "second", "./payload");
 			writeEntry(tar, "payload", new byte[]{31, 32});
@@ -809,8 +813,8 @@ class TarAdaptorReadTest {
 		}
 		Path root = Files.createDirectory(directory.resolve("out"));
 		Files.write(root.resolve("second"), new byte[]{99});
-		try (var source = new LocalDataFile(archive.toString(), "r"); var adaptor = new TarAdaptor(source,
-				ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), framing)) {
+		try (var source = new LocalDataFile(archive.toString(), "r");
+		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(framing))) {
 			adaptor.extract(root, ExtractOptions.newBuilder().allowHardLinks(true).overrideMode(OverrideMode.ALWAYS).build());
 		}
 		assertArrayEquals(new byte[]{31, 32}, Files.readAllBytes(root.resolve("payload")));
@@ -836,8 +840,9 @@ class TarAdaptorReadTest {
 			if (scenario.equals("skipped-file") || scenario.equals("missing")) {
 				Files.write(root.resolve("target"), new byte[]{7});
 			}
-			try (var source = new LocalDataFile(archive.toString(), "r"); var adaptor = new TarAdaptor(source,
-					ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+			try (var source = new LocalDataFile(archive.toString(), "r");
+			     var adaptor = new TarAdaptor(source,
+					ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 				var options = ExtractOptions.newBuilder().allowHardLinks(!scenario.equals("disabled"))
 						.unsafePolicy(policy).continueOnError(true).overrideMode(OverrideMode.NEVER).build();
 				if (policy == UnsafePolicy.REJECT) {
@@ -868,8 +873,9 @@ class TarAdaptorReadTest {
 			long seconds = name.equals("older") ? 1_500_000_000L : 1_700_000_000L;
 			Files.setLastModifiedTime(alias, FileTime.from(Instant.ofEpochSecond(seconds)));
 		}
-		try (var source = new LocalDataFile(archive.toString(), "r"); var adaptor = new TarAdaptor(source,
-				ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+		try (var source = new LocalDataFile(archive.toString(), "r");
+		     var adaptor = new TarAdaptor(source,
+				ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 			adaptor.extract(root, ExtractOptions.newBuilder().allowHardLinks(true).overrideMode(mode).build());
 		}
 		for (String name : new String[]{"older", "newer"}) {
@@ -884,14 +890,15 @@ class TarAdaptorReadTest {
 	void extractsRelativeSymbolicLinksAfterTheirTargets(CompressionFraming framing) throws Exception {
 		requireSymbolicLinks();
 		Path archive = directory.resolve("symbols");
-		try (var raw = Files.newOutputStream(archive); var tar = new TarArchiveOutputStream(encode(raw, framing))) {
+		try (var raw = Files.newOutputStream(archive);
+		     var tar = new TarArchiveOutputStream(encode(raw, framing))) {
 			writeSymbolicLink(tar, "nested/alias", "../payload/file");
 			writeSymbolicLink(tar, "folder", "payload");
 			writeEntry(tar, "payload/file", new byte[]{12, 19});
 		}
 		Path root = directory.resolve("out");
-		try (var source = new LocalDataFile(archive.toString(), "r"); var adaptor = new TarAdaptor(source,
-				ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), framing)) {
+		try (var source = new LocalDataFile(archive.toString(), "r");
+		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(framing))) {
 			adaptor.extract(root, ExtractOptions.newBuilder().allowSymbolicLinks(true).preserveLastModified(false).build());
 		}
 		assertEquals(Path.of("../payload/file"), Files.readSymbolicLink(root.resolve("nested/alias")));
@@ -918,8 +925,8 @@ class TarAdaptorReadTest {
 			Files.setLastModifiedTime(path, FileTime.from(Instant.ofEpochSecond(
 					name.equals("older") ? 1_500_000_000L : 1_700_000_000L)));
 		}
-		try (var source = new LocalDataFile(archive.toString(), "r"); var adaptor = new TarAdaptor(source,
-				ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+		try (var source = new LocalDataFile(archive.toString(), "r");
+		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 			adaptor.extract(root, ExtractOptions.newBuilder().allowSymbolicLinks(true).preserveLastModified(false).overrideMode(mode).build());
 		}
 		for (String name : new String[]{"older", "newer"}) {
@@ -938,8 +945,8 @@ class TarAdaptorReadTest {
 			writeEntry(tar, "payload", new byte[]{42});
 		}
 		Path root = directory.resolve("out");
-		try (var source = new LocalDataFile(archive.toString(), "r"); var adaptor = new TarAdaptor(source,
-				ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+		try (var source = new LocalDataFile(archive.toString(), "r");
+		     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 			var options = ExtractOptions.newBuilder().allowSymbolicLinks(true).continueOnError(true)
 					.unsafePolicy(policy).build();
 			if (policy == UnsafePolicy.REJECT) {
@@ -983,8 +990,8 @@ class TarAdaptorReadTest {
 				Files.setLastModifiedTime(alias, FileTime.from(Instant.ofEpochSecond(1_000_000_000L)));
 			}
 			var before = Files.readAttributes(target, BasicFileAttributes.class);
-			try (var source = new LocalDataFile(archive.toString(), "r"); var adaptor = new TarAdaptor(source,
-					ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), CompressionFraming.RAW)) {
+			try (var source = new LocalDataFile(archive.toString(), "r");
+			     var adaptor = new TarAdaptor(source, ArchiveOptions.newBuilder().build(), TarOptions.newBuilder().build(), org.nervousync.archive.tar.TarUtils.descriptor(CompressionFraming.RAW))) {
 				var options = ExtractOptions.newBuilder().overrideMode(mode).allowSymbolicLinks(true)
 						.preserveLastModified(preserve).preservePermissions(true).build();
 				if (preserve) {
@@ -1075,7 +1082,8 @@ class TarAdaptorReadTest {
 	private static void assertContents(TarAdaptor adaptor, String name, byte[] expected) throws Exception {
 		var entry = adaptor.entry(name).orElseThrow();
 		assertEquals(expected.length, entry.getUncompressedSize());
-		try (var reader = adaptor.openReader(entry).orElseThrow(); var input = reader.openStream()) {
+		try (var reader = adaptor.openReader(entry).orElseThrow();
+		     var input = reader.openStream()) {
 			assertArrayEquals(expected, input.readAllBytes());
 		}
 	}
@@ -1088,7 +1096,7 @@ class TarAdaptorReadTest {
 		output.closeArchiveEntry();
 	}
 
-	private static OutputStream encode(OutputStream raw, CompressionFraming framing) throws IOException {
+	private static OutputStream encode(OutputStream raw, @Nonnull CompressionFraming framing) throws IOException {
 		CompressorStreamFactory factory = new CompressorStreamFactory();
 		switch (framing) {
 			case RAW:

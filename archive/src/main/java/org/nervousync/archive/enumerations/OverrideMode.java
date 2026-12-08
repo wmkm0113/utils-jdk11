@@ -25,5 +25,19 @@ package org.nervousync.archive.enumerations;
  * @version $Revision: 1.0.0 $ $Date: Oct 26, 2026 09:37:28 $
  */
 public enum OverrideMode {
-	NEVER, ALWAYS, NEWER
+	/**
+	 * <span class="en-US">Keep existing destination files</span>
+	 * <span class="zh-CN">保留已有目标文件</span>
+	 */
+	NEVER,
+	/**
+	 * <span class="en-US">Overwrite existing destination files</span>
+	 * <span class="zh-CN">覆盖已有目标文件</span>
+	 */
+	ALWAYS,
+	/**
+	 * <span class="en-US">Overwrite according to modification time</span>
+	 * <span class="zh-CN">利用修改时间决定是否覆盖</span>
+	 */
+	NEWER
 }

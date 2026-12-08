@@ -36,20 +36,10 @@ import java.util.Arrays;
 public final class HeaderBlock {
 
 	/**
-	 * <span class="en-US">Enumeration value of the header block format</span>
-	 * <span class="zh-CN">头块布局枚举值</span>
-	 */
-	private final Format format;
-	/**
 	 * <span class="en-US">Enumeration value of the kind</span>
 	 * <span class="zh-CN">数据类型枚举值</span>
 	 */
 	private final Kind kind;
-	/**
-	 * <span class="en-US">Type flag</span>
-	 * <span class="zh-CN">数据类型数值</span>
-	 */
-	private final int type;
 	/**
 	 * <span class="en-US">Data size value</span>
 	 * <span class="zh-CN">数据长度大小</span>
@@ -106,11 +96,11 @@ public final class HeaderBlock {
 		}
 
 		this.name = copyRange(headerBlock, 0, 100);
+		Format format;
 		Long lastAccess = null;
 		if (zero(headerBlock, 0, TarGlobals.LENGTH)) {
-			this.format = Format.ZERO;
+			format = Format.ZERO;
 			this.kind = Kind.ZERO_BLOCK;
-			this.type = 0;
 			this.size = 0L;
 			this.entryOffset = -1L;
 			this.mode = 0L;
@@ -126,23 +116,23 @@ public final class HeaderBlock {
 			if (stored != unsigned && stored != signed) {
 				throw new IOException("TAR header checksum mismatch");
 			}
-			this.type = headerBlock[156] & 0xFF;
-			boolean control = this.type == 'M' || this.type == 'V';
+			int type = headerBlock[156] & 0xFF;
+			boolean control = type == 'M' || type == 'V';
 			if (matches(headerBlock, "ustar  \0")) {
-				this.format = Format.GNU;
+				format = Format.GNU;
 			} else if (matches(headerBlock, "ustar\00000")) {
-				this.format = Format.USTAR;
+				format = Format.USTAR;
 			} else if (zero(headerBlock, 257, 8)) {
-				this.format = control ? Format.GNU : Format.V7;
+				format = control ? Format.GNU : Format.V7;
 			} else {
 				throw new IOException("Unsupported TAR magic/version");
 			}
 
-			if (control && this.format != Format.GNU) {
+			if (control && format != Format.GNU) {
 				throw new IOException("GNU volume header has incompatible layout");
 			}
 
-			this.kind = Kind.of(this.type);
+			this.kind = Kind.of(type);
 			this.size = this.kind == Kind.VOLUME_LABEL && zero(headerBlock, 124, 12) ? 0 : number(headerBlock, 124, 12);
 			if (this.size < 0 || (kind == Kind.VOLUME_LABEL && this.size != 0)) {
 				throw new IOException("Invalid TAR size");
@@ -153,7 +143,7 @@ public final class HeaderBlock {
 			}
 			this.mode = control ? 0 : number(headerBlock, 100, 8);
 			this.lastModified = control && zero(headerBlock, 136, 12) ? 0 : number(headerBlock, 136, 12);
-			if (this.format == Format.GNU) {
+			if (format == Format.GNU) {
 				switch (this.kind) {
 					case FILE:
 					case CONTIGUOUS_FILE:
@@ -173,7 +163,7 @@ public final class HeaderBlock {
 			}
 		}
 		this.lastAccess = lastAccess;
-		this.prefix = (this.format == Format.USTAR) ? copyRange(headerBlock, 345, 155) : new byte[0];
+		this.prefix = (format == Format.USTAR) ? copyRange(headerBlock, 345, 155) : new byte[0];
 		this.link = copyRange(headerBlock, 157, 100);
 	}
 

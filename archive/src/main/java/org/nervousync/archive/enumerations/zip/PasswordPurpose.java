@@ -25,5 +25,29 @@ package org.nervousync.archive.enumerations.zip;
  * @version $Revision: 1.0.0 $ $Date: Oct 26, 2026 09:37:28 $
  */
 public enum PasswordPurpose {
-	READ_HEADER, READ_ENTRY, WRITE_HEADER, WRITE_ENTRY, VERIFY
+	/**
+	 * <span class="en-US">Read header</span>
+	 * <span class="zh-CN">读取加密归档头</span>
+	 */
+	READ_HEADER,
+	/**
+	 * <span class="en-US">Read entry</span>
+	 * <span class="zh-CN">读取加密条目</span>
+	 */
+	READ_ENTRY,
+	/**
+	 * <span class="en-US">Write header</span>
+	 * <span class="zh-CN">写入加密归档头</span>
+	 */
+	WRITE_HEADER,
+	/**
+	 * <span class="en-US">Write entry</span>
+	 * <span class="zh-CN">写入加密条目</span>
+	 */
+	WRITE_ENTRY,
+	/**
+	 * <span class="en-US">Verify</span>
+	 * <span class="zh-CN">校验凭据</span>
+	 */
+	VERIFY
 }

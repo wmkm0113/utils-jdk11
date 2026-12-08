@@ -46,7 +46,15 @@ public final class DESEncryptionProvider implements EncryptionProvider {
 	 * <span class="zh-CN">分块大小</span>
 	 */
 	private static final int DES_BLOCK_SIZE = 8;
+	/**
+	 * <span class="en-US">DES effective key bits</span>
+	 * <span class="zh-CN">DES 有效密钥位数</span>
+	 */
 	private static final int DES_EFFECTIVE_KEY_BITS = 56;
+	/**
+	 * <span class="en-US">DES stored key bits</span>
+	 * <span class="zh-CN">DES 存储密钥位数</span>
+	 */
 	private static final int DES_STORED_KEY_BITS = 64;
 
 	/**
@@ -105,6 +113,18 @@ public final class DESEncryptionProvider implements EncryptionProvider {
 		return CryptoUtils.DESDecryptor("CBC", "NoPadding", sessionKey, ivData);
 	}
 
+	/**
+	 * <h3 class="en-US">Validate the cipher parameters</h3>
+	 *
+	 * <h3 class="zh-CN">校验密码算法的参数</h3>
+	 *
+	 * @param key <span class="en-US">Encoded cipher key</span>
+	 *            <span class="zh-CN">编码后的密码算法密钥</span>
+	 * @param iv <span class="en-US">Initialization vector</span>
+	 *           <span class="zh-CN">初始化向量</span>
+	 * @throws CryptoException <span class="en-US">If the cryptographic parameters or cipher operation are invalid</span>
+	 *                         <span class="zh-CN">密码参数无效或密码运算失败时抛出</span>
+	 */
 	private static void validate(final byte[] key, final byte[] iv) throws CryptoException {
 		if (key == null || key.length != 8 || iv == null || iv.length != 8) {
 			throw new CryptoException(0x0000001B0004L);
